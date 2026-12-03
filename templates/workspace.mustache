@@ -1,0 +1,91 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template filter_electrolab/workspace
+
+    The ElectroLab workspace frame: toolbar, component palette, drawing area, properties and analysis regions.
+    The drawing, the properties and the analysis are filled by JavaScript.
+
+    Example context (json):
+    {
+        "editable": true,
+        "analyzer": true,
+        "showPresets": true,
+        "uniq": "x1y2z3",
+        "groups": [
+            {"key": "dc", "label": "DC components", "types": [
+                {"type": "VOLTAGE_SOURCE", "label": "DC voltage source"}, {"type": "RESISTOR", "label": "Resistor"}]}
+        ],
+        "presetGroups": [
+            {"label": "DC networks", "presets": [
+                {"id": "ohms_law", "label": "Ohm's law", "selected": true},
+                {"id": "voltage_divider", "label": "Voltage divider", "selected": false}
+            ]}
+        ]
+    }
+}}
+<div class="electrolab-workspace" data-region="electrolab">
+    <div class="electrolab-toolbar" role="toolbar" aria-label="{{#str}} toolbar, filter_electrolab {{/str}}">
+        {{#showPresets}}
+        <label class="electrolab-preset-label" for="electrolab-preset-{{uniq}}">{{#str}} preset, filter_electrolab {{/str}}</label>
+        <select id="electrolab-preset-{{uniq}}" class="custom-select electrolab-preset" data-action="preset">
+            {{#presetGroups}}
+            <optgroup label="{{label}}">
+                {{#presets}}
+                <option value="{{id}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+                {{/presets}}
+            </optgroup>
+            {{/presetGroups}}
+        </select>
+        {{/showPresets}}
+        {{#editable}}
+        <button type="button" class="btn btn-secondary btn-sm" data-action="undo" disabled>{{#str}} undo, filter_electrolab {{/str}}</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="redo" disabled>{{#str}} redo, filter_electrolab {{/str}}</button>
+        {{/editable}}
+        <button type="button" class="btn btn-secondary btn-sm" data-action="zoom-out">{{#str}} zoom_out, filter_electrolab {{/str}}</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="zoom-in">{{#str}} zoom_in, filter_electrolab {{/str}}</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="fit">{{#str}} fit, filter_electrolab {{/str}}</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="reset">{{#str}} reset, filter_electrolab {{/str}}</button>
+        {{#editable}}
+        <button type="button" class="btn btn-secondary btn-sm" data-action="export">{{#str}} export, filter_electrolab {{/str}}</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="export-svg">{{#str}} export_svg, filter_electrolab {{/str}}</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="export-png">{{#str}} export_png, filter_electrolab {{/str}}</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="import">{{#str}} import, filter_electrolab {{/str}}</button>
+        <input type="file" accept=".json,application/json" data-action="import-file" hidden>
+        {{/editable}}
+    </div>
+    <div class="electrolab-body">
+        {{#editable}}
+        <div class="electrolab-palette" data-region="palette" role="group" aria-label="{{#str}} palette, filter_electrolab {{/str}}">
+            {{#groups}}
+            <div class="electrolab-palette-group" data-group="{{key}}">
+                <div class="electrolab-palette-title">{{label}}</div>
+                {{#types}}
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-action="add" data-type="{{type}}">{{label}}</button>
+                {{/types}}
+            </div>
+            {{/groups}}
+        </div>
+        {{/editable}}
+        <div class="electrolab-canvas" data-region="canvas" tabindex="0"></div>
+        <div class="electrolab-inspector" data-region="inspector" aria-live="polite"></div>
+    </div>
+    {{#analyzer}}
+    <div class="electrolab-analysis" data-region="analysis"></div>
+    {{/analyzer}}
+    <div class="electrolab-status" data-region="status" role="status" aria-live="polite"></div>
+</div>

@@ -1,0 +1,130 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template filter_electrolab/inspector
+
+    Properties of the selected component or wire, with keyboard-friendly selects to choose the component and to
+    connect its input pins.
+
+    Example context (json):
+    {
+        "editable": true,
+        "nodes": [
+            {"id": "r1", "label": "Resistor R1", "selected": true},
+            {"id": "v1", "label": "Voltage source V1", "selected": false}
+        ],
+        "hasNode": true,
+        "hasWire": false,
+        "wireText": "",
+        "wireLocked": false,
+        "wireLockable": false,
+        "wireCanDelete": false,
+        "node": {
+            "id": "r1",
+            "typeLabel": "Resistor",
+            "label": "R1",
+            "locked": false,
+            "canEdit": true,
+            "lockable": false,
+            "hasLabel": true,
+            "hasVoltage": false,
+            "voltage": 5,
+            "hasResistance": false,
+            "resistance": 1000,
+            "hasClosed": false,
+            "closedOptions": [],
+            "hasVf": false,
+            "vf": 2,
+            "pins": []
+        }
+    }
+}}
+<h3 class="electrolab-heading">{{#str}} inspector, filter_electrolab {{/str}}</h3>
+<label class="electrolab-field">
+    <span>{{#str}} palette, filter_electrolab {{/str}}</span>
+    <select class="custom-select custom-select-sm" data-action="select-node">
+        <option value="">{{#str}} nothing_selected, filter_electrolab {{/str}}</option>
+        {{#nodes}}
+        <option value="{{id}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+        {{/nodes}}
+    </select>
+</label>
+{{#hasWire}}
+<p>{{wireText}}</p>
+{{#wireLocked}}<p class="text-muted">{{#str}} wire_locked_note, filter_electrolab {{/str}}</p>{{/wireLocked}}
+{{#wireLockable}}
+<button type="button" class="btn btn-outline-secondary btn-sm" data-action="toggle-wire-lock">{{#str}} wire_lock, filter_electrolab {{/str}}</button>
+{{/wireLockable}}
+{{#wireCanDelete}}
+<button type="button" class="btn btn-outline-danger btn-sm" data-action="delete">{{#str}} delete, filter_electrolab {{/str}}</button>
+{{/wireCanDelete}}
+{{/hasWire}}
+{{#hasNode}}
+{{#node}}
+<p class="electrolab-node-type"><strong>{{typeLabel}}</strong></p>
+{{#locked}}{{^lockable}}<p class="text-muted">{{#str}} locked, filter_electrolab {{/str}}</p>{{/lockable}}{{/locked}}
+{{#lockable}}
+<label class="electrolab-field electrolab-check">
+    <input type="checkbox" data-action="prop-locked" {{#locked}}checked{{/locked}}>
+    <span>{{#str}} prop_locked, filter_electrolab {{/str}}</span>
+</label>
+{{/lockable}}
+{{#hasLabel}}
+<label class="electrolab-field">
+    <span>{{#str}} prop_label, filter_electrolab {{/str}}</span>
+    <input type="text" class="form-control form-control-sm" data-action="prop-label" value="{{label}}" {{^canEdit}}disabled{{/canEdit}}>
+</label>
+{{/hasLabel}}
+{{#hasVoltage}}
+<label class="electrolab-field">
+    <span>{{#str}} prop_voltage, filter_electrolab {{/str}}</span>
+    <input type="number" step="0.5" min="0" max="100" class="form-control form-control-sm" data-action="prop-voltage" value="{{voltage}}" {{^canEdit}}disabled{{/canEdit}}>
+</label>
+{{/hasVoltage}}
+{{#hasResistance}}
+<label class="electrolab-field">
+    <span>{{#str}} prop_resistance, filter_electrolab {{/str}}</span>
+    <input type="number" step="10" min="0.1" max="10000000" class="form-control form-control-sm" data-action="prop-resistance" value="{{resistance}}" {{^canEdit}}disabled{{/canEdit}}>
+</label>
+{{/hasResistance}}
+{{#hasClosed}}
+<label class="electrolab-field">
+    <span>{{#str}} prop_closed, filter_electrolab {{/str}}</span>
+    <select class="custom-select custom-select-sm" data-action="prop-closed">
+        {{#closedOptions}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/closedOptions}}
+    </select>
+</label>
+{{/hasClosed}}
+{{#hasVf}}
+<label class="electrolab-field">
+    <span>{{#str}} prop_vf, filter_electrolab {{/str}}</span>
+    <input type="number" step="0.1" min="0.1" max="10" class="form-control form-control-sm" data-action="prop-vf" value="{{vf}}" {{^canEdit}}disabled{{/canEdit}}>
+</label>
+{{/hasVf}}
+{{#pins}}
+<label class="electrolab-field">
+    <span>{{text}}</span>
+    <select class="custom-select custom-select-sm" data-action="connect-pin" data-pin="{{name}}" {{#fixed}}disabled{{/fixed}}>
+        {{#options}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/options}}
+    </select>
+</label>
+{{/pins}}
+{{#canEdit}}
+<button type="button" class="btn btn-outline-danger btn-sm" data-action="delete">{{#str}} delete, filter_electrolab {{/str}}</button>
+{{/canEdit}}
+{{/node}}
+{{/hasNode}}
