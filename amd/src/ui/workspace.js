@@ -24,6 +24,7 @@
 import Templates from 'core/templates';
 import Notification from 'core/notification';
 import {Canvas} from './canvas';
+import {Scope, DYNAMIC} from './scope';
 import {History} from './history';
 import {PRESETS, getPreset} from './presets';
 import {sizeOf, GRID} from './geometry';
@@ -33,7 +34,8 @@ import {validateCircuit, solveCircuit, TYPES, pinsOf, propsOf} from '../engine/d
 import {SEMI_TYPES, SEMI_DEFAULTS, SEMI_RANGES, SEMI_MODELS} from '../engine/semi';
 
 const PALETTE = [
-    {key: 'components', types: TYPES},
+    {key: 'components', types: TYPES.filter((type) => !DYNAMIC.includes(type))},
+    {key: 'dynamic', types: DYNAMIC},
     {key: 'other', types: ['NOTE']},
 ];
 
@@ -52,6 +54,10 @@ const DEFAULTS = {
     AMMETER: {label: 'AM'},
     OHMMETER: {label: 'OM'},
     NOTE: {label: 'Note'},
+    CAPACITOR: {label: 'C', props: {capacitance: 1e-6, v0: 0}},
+    INDUCTOR: {label: 'L', props: {inductance: 1e-3, i0: 0}},
+    WAVE_SOURCE: {label: 'G', props: {shape: 0, amplitude: 5, offset: 0, frequency: 1000, duty: 0.5, phase: 0}},
+    SWITCH_TIMED: {label: 'S', props: {closed: 0, t1: 0.001, t2: -1}},
     DIODE: {label: 'D', props: Object.assign({model: '1N4148'}, SEMI_DEFAULTS.DIODE)},
     SCHOTTKY: {label: 'D', props: Object.assign({model: '1N5819'}, SEMI_DEFAULTS.SCHOTTKY, SEMI_MODELS.SCHOTTKY['1N5819'])},
     ZENER: {label: 'DZ', props: Object.assign({model: 'BZX55 5V1'}, SEMI_DEFAULTS.ZENER)},
@@ -92,6 +98,25 @@ const FIELDS = {
     ],
     FUSE: [{key: 'ratedCurrent', str: 'prop_rated_current', min: 0.001, max: 100, step: 0.01}],
     LED: [{key: 'vf', str: 'prop_vf', min: 0.1, max: 10, step: 0.1}],
+    CAPACITOR: [
+        {key: 'capacitance', str: 'prop_capacitance', min: 1e-12, max: 1, step: 'any'},
+        {key: 'v0', str: 'prop_v0', min: -1000, max: 1000, step: 'any'},
+    ],
+    INDUCTOR: [
+        {key: 'inductance', str: 'prop_inductance', min: 1e-9, max: 100, step: 'any'},
+        {key: 'i0', str: 'prop_i0', min: -100, max: 100, step: 'any'},
+    ],
+    WAVE_SOURCE: [
+        {key: 'amplitude', str: 'prop_amplitude', min: 0, max: 100, step: 'any'},
+        {key: 'offset', str: 'prop_offset', min: -100, max: 100, step: 'any'},
+        {key: 'frequency', str: 'prop_frequency', min: 0.001, max: 1e8, step: 'any'},
+        {key: 'duty', str: 'prop_duty', min: 0, max: 1, step: 0.05},
+        {key: 'phase', str: 'prop_phase', min: -360, max: 360, step: 1},
+    ],
+    SWITCH_TIMED: [
+        {key: 't1', str: 'prop_t1', min: -1, max: 1000000, step: 'any'},
+        {key: 't2', str: 'prop_t2', min: -1, max: 1000000, step: 'any'},
+    ],
 };
 SEMI_TYPES.forEach((type) => {
     FIELDS[type] = SEMI_FIELDS[type].map((key) => ({
@@ -171,9 +196,11 @@ export class Workspace {
             return;
         }
         this.regions = {};
-        ['canvas', 'inspector', 'analysis', 'status'].forEach((name) => {
+        ['canvas', 'inspector', 'analysis', 'scope', 'status'].forEach((name) => {
             this.regions[name] = this.root.querySelector(`[data-region="${name}"]`);
         });
+        this.scope = this.regions.scope ? new Scope(this.regions.scope, {onSettings: (tran) => this.setTran(tran)}) : null;
+        this.scopeTimer = 0;
         this.canvas = new Canvas(this.regions.canvas, {
             editable: this.editable,
             lockable: this.lockable,
@@ -250,6 +277,7 @@ export class Workspace {
     refresh() {
         this.canvas.render(this.circuit, this.selection, this.result);
         this.renderAnalysis();
+        this.updateScope();
         this.root.querySelectorAll('[data-action="add"]').forEach((button) => {
             button.hidden = !this.isAllowed(button.dataset.type);
         });
@@ -263,6 +291,32 @@ export class Workspace {
         this.root.querySelectorAll('[data-action="redo"]').forEach((b) => {
             b.disabled = !this.history.canRedo();
         });
+    }
+
+    /**
+     * Simulate again and redraw the oscilloscope, a moment after the last change.
+     */
+    updateScope() {
+        if (!this.scope) {
+            return;
+        }
+        window.clearTimeout(this.scopeTimer);
+        this.scopeTimer = window.setTimeout(() => {
+            this.scope.update(this.circuit).catch(Notification.exception);
+        }, 120);
+    }
+
+    /**
+     * Save new oscilloscope settings in the circuit.
+     *
+     * @param {object} tran run settings and probes
+     */
+    setTran(tran) {
+        if (!this.editable && !this.lockable) {
+            return;
+        }
+        this.circuit.meta = Object.assign({}, this.circuit.meta, {tran});
+        this.commit();
     }
 
     /**
@@ -628,6 +682,10 @@ export class Workspace {
                     delete node.props.model;
                 }
             }),
+            'prop-select': () => node && this.setProp(node, () => {
+                node.props = node.props || {};
+                node.props[field.dataset.key] = Number(value);
+            }),
             'prop-closed': () => node && this.setProp(node, () => {
                 node.props = node.props || {};
                 node.props.closed = Number(value) ? 1 : 0;
@@ -784,7 +842,14 @@ export class Workspace {
                 {value: 0, label: t('spdt_a'), selected: p.pos === 0},
                 {value: 1, label: t('spdt_b'), selected: p.pos === 1},
             ],
-            hasClosed: node.type === 'SWITCH',
+            selects: node.type === 'WAVE_SOURCE' ? [{
+                key: 'shape', label: t('prop_shape'),
+                options: ['sine', 'square', 'triangle', 'pulse'].map((name, i) => ({
+                    value: i, label: t('wave_' + name), selected: p.shape === i,
+                })),
+            }] : [],
+            hasClosed: node.type === 'SWITCH' || node.type === 'SWITCH_TIMED',
+            closedLabel: t(node.type === 'SWITCH_TIMED' ? 'prop_closed_initial' : 'prop_closed'),
             closedOptions: [
                 {value: 1, label: t('switch_closed'), selected: p.closed === 1},
                 {value: 0, label: t('switch_open'), selected: p.closed === 0},

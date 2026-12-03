@@ -43,7 +43,8 @@ const FORWARD_CURRENT = 1e-5;
 
 export const TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'GROUND', 'RESISTOR', 'POTENTIOMETER', 'SWITCH', 'SWITCH_SPDT', 'LAMP',
-    'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', ...SEMI_TYPES,
+    'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', 'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE',
+    'SWITCH_TIMED', ...SEMI_TYPES,
 ];
 
 // Parts that carry a measured or source current through a branch row of the MNA matrix.
@@ -51,11 +52,14 @@ const BRANCH_PINS = {
     VOLTAGE_SOURCE: ['p', 'n'],
     AMMETER: ['p', 'n'],
     WATTMETER: ['ip', 'in'],
+    WAVE_SOURCE: ['p', 'n'],
+    INDUCTOR: ['a', 'b'],
 };
 
 // Parts whose power is the product of their voltage and current readings.
 const POWER_TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'RESISTOR', 'SWITCH', 'SWITCH_SPDT', 'LAMP', 'FUSE', 'LED', 'WATTMETER',
+    'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE', 'SWITCH_TIMED',
 ];
 
 const PINS = {
@@ -73,6 +77,10 @@ const PINS = {
     AMMETER: ['p', 'n'],
     WATTMETER: ['vp', 'vn', 'ip', 'in'],
     OHMMETER: ['p', 'n'],
+    CAPACITOR: ['a', 'b'],
+    INDUCTOR: ['a', 'b'],
+    WAVE_SOURCE: ['p', 'n'],
+    SWITCH_TIMED: ['a', 'b'],
     ...SEMI_PINS,
 };
 
@@ -96,6 +104,10 @@ const DEFAULT_PROPS = {
     LAMP: {resistance: 60, ratedPower: 2.4},
     FUSE: {ratedCurrent: 0.5},
     LED: {vf: 2, rOn: 20, maxCurrent: 0.03},
+    CAPACITOR: {capacitance: 1e-6, v0: 0},
+    INDUCTOR: {inductance: 1e-3, i0: 0},
+    WAVE_SOURCE: {shape: 0, amplitude: 5, offset: 0, frequency: 1000, duty: 0.5, phase: 0},
+    SWITCH_TIMED: {closed: 0, t1: 0.001, t2: -1},
     ...SEMI_DEFAULTS,
 };
 
@@ -108,9 +120,16 @@ const RANGES = {
     LAMP: {resistance: [0.1, 100000], ratedPower: [0.001, 10000]},
     FUSE: {ratedCurrent: [0.001, 100]},
     LED: {vf: [0.1, 10], rOn: [1, 10000], maxCurrent: [0.001, 1]},
+    CAPACITOR: {capacitance: [1e-12, 1], v0: [-1000, 1000]},
+    INDUCTOR: {inductance: [1e-9, 100], i0: [-100, 100]},
+    WAVE_SOURCE: {
+        shape: [0, 3], amplitude: [0, 100], offset: [-100, 100], frequency: [0.001, 1e8], duty: [0, 1], phase: [-360, 360],
+    },
+    SWITCH_TIMED: {t1: [-1, 1e6], t2: [-1, 1e6]},
     ...SEMI_RANGES,
 };
-const SWITCH_PROPS = {SWITCH: 'closed', SWITCH_SPDT: 'pos'};
+const SWITCH_PROPS = {SWITCH: 'closed', SWITCH_SPDT: 'pos', SWITCH_TIMED: 'closed'};
+const WAVE_SHAPES = ['sine', 'square', 'triangle', 'pulse'];
 
 /**
  * Default property values for a DC node.
@@ -158,6 +177,9 @@ function checkProps(node) {
         }
     }
     const sw = SWITCH_PROPS[node.type];
+    if (node.type === 'WAVE_SOURCE' && !Number.isInteger(p.shape)) {
+        return 'bad_prop';
+    }
     return sw && p[sw] !== 0 && p[sw] !== 1 ? 'bad_prop' : null;
 }
 
@@ -207,6 +229,46 @@ export function validateCircuit(circuit) {
         }
     }
     return null;
+}
+
+/**
+ * Instantaneous value of a wave source.
+ *
+ * @param {object} p wave source properties
+ * @param {number} t time in seconds
+ * @returns {number} volts
+ */
+export function waveValue(p, t) {
+    const x = p.frequency * t + p.phase / 360;
+    const frac = x - Math.floor(x);
+    switch (WAVE_SHAPES[p.shape]) {
+        case 'square':
+            return p.offset + (frac < p.duty ? p.amplitude : -p.amplitude);
+        case 'triangle':
+            return p.offset + p.amplitude * (frac < 0.5 ? 4 * frac - 1 : 3 - 4 * frac);
+        case 'pulse':
+            return p.offset + (frac < p.duty ? p.amplitude : 0);
+        default:
+            return p.offset + p.amplitude * Math.sin(2 * Math.PI * x);
+    }
+}
+
+/**
+ * Whether a switch conducts: a plain switch by its property, a timed one by its schedule at the start of the step.
+ *
+ * @param {object} node SWITCH or SWITCH_TIMED node
+ * @param {object|null} tran transient context or null
+ * @returns {boolean}
+ */
+function switchClosed(node, tran) {
+    const p = propsOf(node);
+    let closed = p.closed === 1;
+    if (node.type === 'SWITCH_TIMED') {
+        const t = tran ? tran.ts : 0;
+        closed = (p.t1 >= 0 && t >= p.t1) ? !closed : closed;
+        closed = (p.t2 >= 0 && t >= p.t2) ? !closed : closed;
+    }
+    return closed;
 }
 
 /**
@@ -446,6 +508,53 @@ function stampSemi(ctx, node, net) {
 }
 
 /**
+ * Companion coefficients of a capacitor or inductor for the current time step.
+ *
+ * @param {object} tran transient context {dt, trap, cap, ind}
+ * @param {object} p part properties
+ * @param {boolean} isCap true for a capacitor
+ * @returns {{g: number, trap: boolean}}
+ */
+function companion(tran, p, isCap) {
+    const k = tran.trap ? 2 : 1;
+    return {g: isCap ? k * p.capacitance / tran.dt : tran.dt / (k * p.inductance), trap: tran.trap};
+}
+
+/**
+ * Stamp the companion model of a capacitor: open in DC, conductance plus current source in a transient step.
+ *
+ * @param {object} ctx solver context
+ * @param {object} node CAPACITOR node
+ * @param {Function} net pin name to net index
+ */
+function stampCapacitor(ctx, node, net) {
+    if (!ctx.tran) {
+        return;
+    }
+    const st = ctx.tran.cap.get(node.id);
+    const {g, trap} = companion(ctx.tran, propsOf(node), true);
+    stampConductance(ctx.a, net('a'), net('b'), g);
+    stampCurrent(ctx.b, net('a'), net('b'), g * st.v + (trap ? st.i : 0));
+}
+
+/**
+ * Stamp the companion model of an inductor in a transient step (in DC it is a branch row, see solveStep).
+ *
+ * @param {object} ctx solver context
+ * @param {object} node INDUCTOR node
+ * @param {Function} net pin name to net index
+ */
+function stampInductor(ctx, node, net) {
+    if (!ctx.tran) {
+        return;
+    }
+    const st = ctx.tran.ind.get(node.id);
+    const {g, trap} = companion(ctx.tran, propsOf(node), false);
+    stampConductance(ctx.a, net('a'), net('b'), g);
+    stampCurrent(ctx.b, net('a'), net('b'), -(st.i + (trap ? g * st.v : 0)));
+}
+
+/**
  * Stamp the conductances and sources of every non-branch part.
  *
  * @param {object} ctx solver context {a, b, pinNet, leds, fuses, nl, zero}
@@ -468,9 +577,16 @@ function stampNode(ctx, node) {
             stampConductance(a, net('w'), net('b'), 1 / Math.max(p.resistance * (1 - p.position), R_SWITCH_CLOSED));
             break;
         case 'SWITCH':
-            if (p.closed === 1) {
+        case 'SWITCH_TIMED':
+            if (switchClosed(node, ctx.tran)) {
                 stampConductance(a, net('a'), net('b'), gClosed);
             }
+            break;
+        case 'CAPACITOR':
+            stampCapacitor(ctx, node, net);
+            break;
+        case 'INDUCTOR':
+            stampInductor(ctx, node, net);
             break;
         case 'SWITCH_SPDT':
             stampConductance(a, net('c'), net(p.pos === 0 ? 'a' : 'b'), gClosed);
@@ -511,16 +627,18 @@ function stampNode(ctx, node) {
  * @param {{p: number, n: number}|null} probe nets to inject a 1 A test current into (all sources zeroed), or null
  * @param {Map<string, number[]>|null} nl junction voltages of the nonlinear parts, or null when there are none
  * @param {number} shunt extra conductance from every net to ground (Gmin stepping)
+ * @param {object|null} tran transient context {t, ts, dt, trap, cap, ind} or null for a DC solution
  * @returns {number[]|null} solution vector [V1..VN, Ib0..IbM-1] or null
  */
-function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = null, nl = null, shunt = 0) {
+function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = null, nl = null, shunt = 0,
+        tran = null) {
     const size = netCount + branches.length;
     const a = Array.from({length: size}, () => new Array(size).fill(0));
     const b = new Array(size).fill(0);
     for (let i = 0; i < netCount; i++) {
         a[i][i] += GMIN + shunt;
     }
-    const ctx = {a, b, pinNet, leds, fuses, nl, zero: probe !== null};
+    const ctx = {a, b, pinNet, leds, fuses, nl, tran, zero: probe !== null};
     for (const node of circuit.nodes) {
         stampNode(ctx, node);
     }
@@ -537,12 +655,26 @@ function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = nul
             a[nn - 1][row] -= 1;
             a[row][nn - 1] -= 1;
         }
-        b[row] = node.type === 'VOLTAGE_SOURCE' && !probe ? propsOf(node).voltage : 0;
+        b[row] = probe ? 0 : sourceVoltage(node, tran);
     });
     if (probe) {
         stampCurrent(b, probe.p, probe.n, 1);
     }
     return solveLinear(a, b);
+}
+
+/**
+ * Voltage a branch-row part forces: the set value of a battery, the waveform of a generator, 0 for meters and inductors.
+ *
+ * @param {object} node branch part
+ * @param {object|null} tran transient context
+ * @returns {number}
+ */
+function sourceVoltage(node, tran) {
+    if (node.type === 'VOLTAGE_SOURCE') {
+        return propsOf(node).voltage;
+    }
+    return node.type === 'WAVE_SOURCE' ? waveValue(propsOf(node), tran ? tran.t : 0) : 0;
 }
 
 /**
@@ -637,6 +769,59 @@ function readSemi(node, vOf) {
 }
 
 /**
+ * Current through a capacitor or inductor: from the companion model in a transient step, from the branch row (inductor)
+ * or zero (capacitor) in DC.
+ *
+ * @param {object} ctx {sol, branchIdx, tran}
+ * @param {object} node CAPACITOR or INDUCTOR node
+ * @param {number} v present voltage across the part (unrounded)
+ * @returns {number} amperes from pin a to pin b
+ */
+function reactiveCurrent(ctx, node, v) {
+    const cap = node.type === 'CAPACITOR';
+    if (!ctx.tran) {
+        return cap ? 0 : ctx.sol[ctx.branchIdx.get(node.id)];
+    }
+    const {g, trap} = companion(ctx.tran, propsOf(node), cap);
+    if (cap) {
+        const st = ctx.tran.cap.get(node.id);
+        return g * (v - st.v) - (trap ? st.i : 0);
+    }
+    const st = ctx.tran.ind.get(node.id);
+    return st.i + g * (v + (trap ? st.v : 0));
+}
+
+/**
+ * Readings of the switches, the fuse and the LED.
+ *
+ * @param {object} ctx {tran, leds, fuses}
+ * @param {object} node circuit node
+ * @param {Function} vOf voltage between two named pins of the node
+ * @returns {{v: number, i: number}|null} readings or null for another type of part
+ */
+function readSwitching(ctx, node, vOf) {
+    const p = propsOf(node);
+    switch (node.type) {
+        case 'SWITCH':
+        case 'SWITCH_TIMED':
+            return {v: round6(vOf('a', 'b')), i: switchClosed(node, ctx.tran) ? round6(vOf('a', 'b') / R_SWITCH_CLOSED) : 0};
+        case 'SWITCH_SPDT': {
+            const to = p.pos === 0 ? 'a' : 'b';
+            return {v: round6(vOf('c', to)), i: round6(vOf('c', to) / R_SWITCH_CLOSED)};
+        }
+        case 'FUSE':
+            return {v: round6(vOf('a', 'b')), i: ctx.fuses.get(node.id) ? 0 : round6(vOf('a', 'b') / R_SWITCH_CLOSED)};
+        case 'LED': {
+            const v = vOf('a', 'k');
+            const on = ctx.leds.get(node.id);
+            return {v: round6(v), i: round6(on ? Math.max(0, (v - p.vf) / p.rOn) : 0)};
+        }
+        default:
+            return null;
+    }
+}
+
+/**
  * Voltage, current and special results of one part from a converged solution.
  *
  * @param {object} ctx {pinNet, sol, branchIdx, leds, fuses}
@@ -649,7 +834,11 @@ function readPart(ctx, node) {
     const p = propsOf(node);
     switch (node.type) {
         case 'VOLTAGE_SOURCE':
+        case 'WAVE_SOURCE':
             return {v: round6(vOf('p', 'n')), i: round6(-sol[branchIdx.get(node.id)])};
+        case 'CAPACITOR':
+        case 'INDUCTOR':
+            return {v: round6(vOf('a', 'b')), i: round9(reactiveCurrent(ctx, node, vOf('a', 'b')))};
         case 'AMMETER':
             return {v: round6(vOf('p', 'n')), i: round6(sol[branchIdx.get(node.id)])};
         case 'VOLTMETER':
@@ -668,21 +857,8 @@ function readPart(ctx, node) {
             const iwb = round6(vOf('w', 'b') / Math.max(p.resistance * (1 - p.position), R_SWITCH_CLOSED));
             return {v: round6(vOf('a', 'b')), i: iaw, power: round6(round6(vaw * iaw) + round6(vwb * iwb)), wiper: iwb};
         }
-        case 'SWITCH':
-            return {v: round6(vOf('a', 'b')), i: p.closed === 1 ? round6(vOf('a', 'b') / R_SWITCH_CLOSED) : 0};
-        case 'SWITCH_SPDT': {
-            const to = p.pos === 0 ? 'a' : 'b';
-            return {v: round6(vOf('c', to)), i: round6(vOf('c', to) / R_SWITCH_CLOSED)};
-        }
-        case 'FUSE':
-            return {v: round6(vOf('a', 'b')), i: ctx.fuses.get(node.id) ? 0 : round6(vOf('a', 'b') / R_SWITCH_CLOSED)};
-        case 'LED': {
-            const v = vOf('a', 'k');
-            const on = ctx.leds.get(node.id);
-            return {v: round6(v), i: round6(on ? Math.max(0, (v - p.vf) / p.rOn) : 0)};
-        }
         default:
-            return SEMI_TYPES.includes(node.type) ? readSemi(node, vOf) : null;
+            return readSwitching(ctx, node, vOf) || (SEMI_TYPES.includes(node.type) ? readSemi(node, vOf) : null);
     }
 }
 
@@ -704,7 +880,9 @@ function collectResults(circuit, ctx) {
     };
     for (const node of circuit.nodes) {
         if (node.type === 'OHMMETER') {
-            out.resistances[node.id] = measureResistance(circuit, ctx, node);
+            if (!ctx.tran) {
+                out.resistances[node.id] = measureResistance(circuit, ctx, node);
+            }
             continue;
         }
         const r = readPart(ctx, node);
@@ -825,7 +1003,7 @@ function newtonSolve(circuit, base, states, shunt) {
     const parts = circuit.nodes.filter((n) => nl.has(n.id));
     let problem = '';
     for (let iter = 0; iter < MAX_NEWTON; iter++) {
-        const sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, nl, shunt);
+        const sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, nl, shunt, states.tran || null);
         if (!sol) {
             return {sol: null, noConv: false, problem: ''};
         }
@@ -877,6 +1055,89 @@ function solveNonlinear(circuit, base, states) {
 }
 
 /**
+ * Net structure and branch rows of a circuit. A transient run has no branch row for inductors (companion model).
+ *
+ * @param {object} circuit validated circuit
+ * @param {boolean} transient true when the inductors use the companion model
+ * @returns {object|null} {pinNet, netCount, branches, branchIdx} or null without a ground
+ */
+export function prepare(circuit, transient = false) {
+    const {hasGround, pinNet, netCount} = buildNets(circuit);
+    if (!hasGround) {
+        return null;
+    }
+    const branches = circuit.nodes.filter((n) => BRANCH_PINS[n.type] && !(transient && n.type === 'INDUCTOR'));
+    const branchIdx = new Map(branches.map((n, i) => [n.id, netCount + i]));
+    return {pinNet, netCount, branches, branchIdx};
+}
+
+/**
+ * Initial LED, fuse and semiconductor states of a circuit.
+ *
+ * @param {object} circuit validated circuit
+ * @returns {{leds: Map, fuses: Map, nl: Map}}
+ */
+export function newStates(circuit) {
+    const leds = new Map(circuit.nodes.filter((n) => n.type === 'LED').map((n) => [n.id, false]));
+    const fuses = new Map(circuit.nodes.filter((n) => n.type === 'FUSE').map((n) => [n.id, false]));
+    const nl = new Map(circuit.nodes.filter((n) => SEMI_TYPES.includes(n.type)).map((n) => [n.id, n.type === 'NPN' ||
+        n.type === 'PNP' || n.type === 'NMOS' || n.type === 'PMOS' ? [0, 0] : [0]]));
+    return {leds, fuses, nl};
+}
+
+/**
+ * Find the state-consistent solution of one solve (DC, or one transient time point).
+ *
+ * @param {object} circuit validated circuit
+ * @param {object} setup result of prepare()
+ * @param {object} states {leds, fuses, nl, tran}: updated in place
+ * @returns {{status: string, sol: number[]|null, problem: string}} status ok, short_circuit, no_convergence or open_circuit
+ */
+export function settle(circuit, setup, states) {
+    const {pinNet, netCount, branches} = setup;
+    const {leds, fuses, nl} = states;
+    const maxIter = Math.max(20, 2 * (leds.size + fuses.size) + 4);
+    let sol = null;
+    for (let iter = 0; iter < maxIter; iter++) {
+        if (nl.size) {
+            const r = solveNonlinear(circuit, {pinNet, netCount, branches}, states);
+            if (r.noConv) {
+                return {status: 'no_convergence', sol: null, problem: r.problem};
+            }
+            sol = r.sol;
+        } else {
+            sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, null, 0, states.tran || null);
+        }
+        if (!sol) {
+            return {status: 'short_circuit', sol: null, problem: ''};
+        }
+        if (!updateStates(circuit, pinNet, sol, leds, fuses)) {
+            break;
+        }
+    }
+    if (sol.slice(0, netCount).some((v) => Math.abs(v) > OPEN_VOLTAGE)) {
+        return {status: 'open_circuit', sol: null, problem: ''};
+    }
+    return {status: 'ok', sol, problem: ''};
+}
+
+/**
+ * Voltages, currents, powers and states of every part from a solution of settle().
+ *
+ * @param {object} circuit validated circuit
+ * @param {object} setup result of prepare()
+ * @param {object} states {leds, fuses, tran}
+ * @param {number[]} sol solution vector
+ * @returns {object} result with status ok
+ */
+export function collect(circuit, setup, states, sol) {
+    return collectResults(circuit, {
+        pinNet: setup.pinNet, sol, branchIdx: setup.branchIdx, leds: states.leds, fuses: states.fuses,
+        netCount: setup.netCount, branches: setup.branches, tran: states.tran || null,
+    });
+}
+
+/**
  * Solve a validated DC circuit.
  *
  * @param {object} circuit validated DC circuit
@@ -887,39 +1148,16 @@ export function solveCircuit(circuit) {
         status, voltages: {}, currents: {}, powers: {}, pinVoltages: {}, leds: {}, lamps: {}, fuses: {}, resistances: {},
         semis: {}, problem: '',
     });
-    const {hasGround, pinNet, netCount} = buildNets(circuit);
-    if (!hasGround) {
+    const setup = prepare(circuit);
+    if (!setup) {
         return empty('no_ground');
     }
-    const branches = circuit.nodes.filter((n) => BRANCH_PINS[n.type]);
-    const leds = new Map(circuit.nodes.filter((n) => n.type === 'LED').map((n) => [n.id, false]));
-    const fuses = new Map(circuit.nodes.filter((n) => n.type === 'FUSE').map((n) => [n.id, false]));
-    const nl = new Map(circuit.nodes.filter((n) => SEMI_TYPES.includes(n.type)).map((n) => [n.id, n.type === 'NPN' ||
-        n.type === 'PNP' || n.type === 'NMOS' || n.type === 'PMOS' ? [0, 0] : [0]]));
-    const maxIter = Math.max(20, 2 * (leds.size + fuses.size) + 4);
-    let sol = null;
-    for (let iter = 0; iter < maxIter; iter++) {
-        if (nl.size) {
-            const r = solveNonlinear(circuit, {pinNet, netCount, branches}, {leds, fuses, nl});
-            if (r.noConv) {
-                return {...empty('no_convergence'), problem: r.problem};
-            }
-            sol = r.sol;
-        } else {
-            sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses);
-        }
-        if (!sol) {
-            return empty('short_circuit');
-        }
-        if (!updateStates(circuit, pinNet, sol, leds, fuses)) {
-            break;
-        }
+    const states = newStates(circuit);
+    const r = settle(circuit, setup, states);
+    if (r.status !== 'ok') {
+        return {...empty(r.status), problem: r.problem};
     }
-    if (sol.slice(0, netCount).some((v) => Math.abs(v) > OPEN_VOLTAGE)) {
-        return empty('open_circuit');
-    }
-    const branchIdx = new Map(branches.map((n, i) => [n.id, netCount + i]));
-    return collectResults(circuit, {pinNet, sol, branchIdx, leds, fuses, netCount, branches});
+    return collect(circuit, setup, states, r.sol);
 }
 
 /**

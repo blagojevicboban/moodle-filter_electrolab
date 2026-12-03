@@ -257,3 +257,52 @@
 .electrolab-svg .electrolab-body.dc-meter {
     fill: rgba(15, 108, 191, 0.14);
 }
+
+.electrolab-scope[hidden] {
+    display: none;
+}
+
+.electrolab-scope-settings {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.4rem 0.75rem;
+}
+
+.electrolab-scope-probes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    margin: 0.5rem 0;
+    padding: 0;
+    border: 0;
+}
+
+.electrolab-scope-probes legend {
+    width: 100%;
+    margin-bottom: 0.25rem;
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.electrolab-scope-probes .electrolab-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin: 0;
+}
+
+.electrolab-scope-plot {
+    display: block;
+    width: 100%;
+    height: 280px;
+    color: var(--el-zero);
+    background: rgba(127, 140, 160, 0.06);
+    border: 1px solid var(--el-line);
+    border-radius: 4px;
+    cursor: crosshair;
+}
+
+.electrolab-scope-cursors {
+    margin: 0.4rem 0;
+    font-size: 0.9rem;
+}

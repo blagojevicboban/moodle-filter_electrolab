@@ -28,12 +28,13 @@
  * @param {string} id preset id
  * @param {object[]} nodes positioned nodes
  * @param {string[]} wires wires as "node:pin>node:pin"
+ * @param {object|null} tran oscilloscope settings of a transient exercise
  * @returns {object} electrolab-v1 circuit
  */
-function build(id, nodes, wires) {
+function build(id, nodes, wires, tran = null) {
     return {
         schema: 'electrolab-v1',
-        meta: {preset: id},
+        meta: tran ? {preset: id, tran} : {preset: id},
         nodes,
         wires: wires.map((spec, i) => {
             const [from, to] = spec.split('>');
@@ -241,6 +242,86 @@ const BUILDERS = {
         {id: 'gnd', type: 'GROUND', x: 200, y: 430},
     ], ['v1:p>mp:s', 'v2:p>mp:g', 'v2:p>mn:g', 'mp:d>mn:d', 'mn:s>gnd:gnd', 'mp:d>rl:a', 'rl:b>gnd:gnd',
         'v1:n>gnd:gnd', 'v2:n>gnd:gnd', 'mp:d>vm1:p', 'mn:s>vm1:n']),
+
+    'rc_charge': () => build('rc_charge', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'V1', x: 40, y: 120, props: {voltage: 5}},
+        {id: 's1', type: 'SWITCH_TIMED', label: 'S1', x: 140, y: 40, props: {closed: 0, t1: 0.001, t2: -1}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', x: 280, y: 40, props: {resistance: 1000}},
+        {id: 'c1', type: 'CAPACITOR', label: 'C1', x: 420, y: 40, props: {capacitance: 1e-6}},
+        {id: 'gnd', type: 'GROUND', x: 180, y: 200},
+    ], ['v1:p>s1:a', 's1:b>r1:a', 'r1:b>c1:a', 'c1:b>v1:n', 'v1:n>gnd:gnd'],
+    {tstop: 0.008, dt: 1e-5, method: 'trap', ic: 'zero', probes: ['v:c1', 'i:c1']}),
+    'rc_discharge': () => build('rc_discharge', [
+        {id: 'c1', type: 'CAPACITOR', label: 'C1', x: 40, y: 120, props: {capacitance: 1e-6, v0: 5}},
+        {id: 's1', type: 'SWITCH_TIMED', label: 'S1', x: 160, y: 40, props: {closed: 0, t1: 0.001, t2: -1}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', x: 300, y: 40, props: {resistance: 1000}},
+        {id: 'gnd', type: 'GROUND', x: 200, y: 200},
+    ], ['c1:a>s1:a', 's1:b>r1:a', 'r1:b>c1:b', 'c1:b>gnd:gnd'],
+    {tstop: 0.008, dt: 1e-5, method: 'trap', ic: 'explicit', probes: ['v:c1', 'i:r1']}),
+    'rl_rise': () => build('rl_rise', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'V1', x: 40, y: 120, props: {voltage: 5}},
+        {id: 's1', type: 'SWITCH_TIMED', label: 'S1', x: 140, y: 40, props: {closed: 0, t1: 0.001, t2: -1}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', x: 280, y: 40, props: {resistance: 100}},
+        {id: 'l1', type: 'INDUCTOR', label: 'L1', x: 420, y: 40, props: {inductance: 0.1}},
+        {id: 'gnd', type: 'GROUND', x: 180, y: 200},
+    ], ['v1:p>s1:a', 's1:b>r1:a', 'r1:b>l1:a', 'l1:b>v1:n', 'v1:n>gnd:gnd'],
+    {tstop: 0.008, dt: 1e-5, method: 'trap', ic: 'zero', probes: ['i:l1', 'v:l1']}),
+    'rlc_ringing': () => build('rlc_ringing', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'V1', x: 40, y: 120, props: {voltage: 5}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', x: 160, y: 40, props: {resistance: 10}},
+        {id: 'l1', type: 'INDUCTOR', label: 'L1', x: 300, y: 40, props: {inductance: 0.01}},
+        {id: 'c1', type: 'CAPACITOR', label: 'C1', x: 440, y: 40, props: {capacitance: 1e-5}},
+        {id: 'gnd', type: 'GROUND', x: 180, y: 200},
+    ], ['v1:p>r1:a', 'r1:b>l1:a', 'l1:b>c1:a', 'c1:b>v1:n', 'v1:n>gnd:gnd'],
+    {tstop: 0.005, dt: 2e-6, method: 'trap', ic: 'zero', probes: ['v:c1', 'i:l1']}),
+    'rc_lowpass': () => build('rc_lowpass', [
+        {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 40, y: 120, props: {shape: 0, amplitude: 5, frequency: 159.155}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', x: 180, y: 40, props: {resistance: 1000}},
+        {id: 'c1', type: 'CAPACITOR', label: 'C1', x: 340, y: 40, props: {capacitance: 1e-6}},
+        {id: 'gnd', type: 'GROUND', x: 160, y: 200},
+    ], ['w1:p>r1:a', 'r1:b>c1:a', 'c1:b>w1:n', 'w1:n>gnd:gnd'],
+    {tstop: 0.02, dt: 2e-5, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:c1']}),
+    'half_wave_rectifier': () => build('half_wave_rectifier', [
+        {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 40, y: 120, props: {shape: 0, amplitude: 10, frequency: 50}},
+        {id: 'd1', type: 'DIODE', label: 'D1', x: 160, y: 40, props: Object.assign({}, DIODE_1N4148)},
+        {id: 'c1', type: 'CAPACITOR', label: 'C1', x: 320, y: 120, props: {capacitance: 1e-4}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', x: 320, y: 200, props: {resistance: 1000}},
+        {id: 'gnd', type: 'GROUND', x: 200, y: 280},
+    ], ['w1:p>d1:a', 'd1:k>c1:a', 'd1:k>r1:a', 'c1:b>w1:n', 'r1:b>w1:n', 'w1:n>gnd:gnd'],
+    {tstop: 0.06, dt: 5e-5, method: 'be', ic: 'zero', probes: ['v:w1', 'v:r1']}),
+    'bridge_rectifier': () => build('bridge_rectifier', [
+        {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 160, y: 180, props: {shape: 0, amplitude: 12, frequency: 50}},
+        {id: 'd1', type: 'DIODE', label: 'D1', x: 300, y: 60, props: Object.assign({}, DIODE_1N4148)},
+        {id: 'd2', type: 'DIODE', label: 'D2', x: 300, y: 300, props: Object.assign({}, DIODE_1N4148)},
+        {id: 'd3', type: 'DIODE', label: 'D3', x: 20, y: 100, props: Object.assign({}, DIODE_1N4148)},
+        {id: 'd4', type: 'DIODE', label: 'D4', x: 20, y: 260, props: Object.assign({}, DIODE_1N4148)},
+        {id: 'c1', type: 'CAPACITOR', label: 'C1', x: 460, y: 140, props: {capacitance: 2e-4}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', x: 460, y: 240, props: {resistance: 470}},
+        {id: 'gnd', type: 'GROUND', x: 300, y: 400},
+    ], ['w1:p>d1:a', 'w1:n>d2:a', 'd1:k>c1:a', 'd2:k>c1:a', 'c1:a>r1:a', 'gnd:gnd>d3:a', 'gnd:gnd>d4:a', 'd3:k>w1:p',
+        'd4:k>w1:n', 'c1:b>gnd:gnd', 'r1:b>gnd:gnd'],
+    {tstop: 0.04, dt: 5e-5, method: 'be', ic: 'zero', probes: ['v:w1', 'v:r1']}),
+    'flyback_diode': () => build('flyback_diode', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'V1', x: 40, y: 120, props: {voltage: 12}},
+        {id: 's1', type: 'SWITCH_TIMED', label: 'S1', x: 140, y: 40, props: {closed: 1, t1: 0.002, t2: -1}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', x: 280, y: 40, props: {resistance: 40}},
+        {id: 'l1', type: 'INDUCTOR', label: 'L1', x: 420, y: 40, props: {inductance: 0.05}},
+        {id: 'd1', type: 'DIODE', label: 'D1', x: 340, y: 140, props: Object.assign({}, DIODE_1N4148, {maxCurrent: 1})},
+        {id: 'gnd', type: 'GROUND', x: 180, y: 220},
+    ], ['v1:p>s1:a', 's1:b>r1:a', 'r1:b>l1:a', 'l1:b>v1:n', 'v1:n>gnd:gnd', 'l1:b>d1:a', 'd1:k>r1:a'],
+    {tstop: 0.008, dt: 2e-5, method: 'trap', ic: 'dc', probes: ['i:l1', 'v:s1']}),
+    'transistor_relay': () => build('transistor_relay', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'V1', x: 40, y: 40, props: {voltage: 12}},
+        {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 40, y: 300, props: {shape: 3, amplitude: 5, frequency: 200, duty: 0.5}},
+        {id: 'l1', type: 'INDUCTOR', label: 'L1', x: 160, y: 40, props: {inductance: 0.02}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', x: 300, y: 40, props: {resistance: 200}},
+        {id: 'd1', type: 'DIODE', label: 'D1', x: 300, y: 160, props: Object.assign({}, DIODE_1N4148, {maxCurrent: 1})},
+        {id: 'rb', type: 'RESISTOR', label: 'RB', x: 160, y: 300, props: {resistance: 4700}},
+        {id: 'q1', type: 'NPN', label: 'Q1', x: 400, y: 200, props: Object.assign({}, NPN_BC547)},
+        {id: 'gnd', type: 'GROUND', x: 300, y: 400},
+    ], ['v1:p>l1:a', 'l1:b>r1:a', 'r1:b>q1:c', 'v1:p>d1:k', 'q1:c>d1:a', 'q1:e>gnd:gnd', 'w1:p>rb:a', 'rb:b>q1:b', 'w1:n>gnd:gnd',
+        'v1:n>gnd:gnd'],
+    {tstop: 0.01, dt: 2e-5, method: 'be', ic: 'zero', probes: ['v:w1', 'i:l1']}),
 };
 
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
@@ -268,6 +349,15 @@ export const PRESETS = [
     {id: 'current_mirror', group: 'semi'},
     {id: 'mosfet_switch', group: 'semi'},
     {id: 'cmos_inverter', group: 'semi'},
+    {id: 'rc_charge', group: 'tran'},
+    {id: 'rc_discharge', group: 'tran'},
+    {id: 'rl_rise', group: 'tran'},
+    {id: 'rlc_ringing', group: 'tran'},
+    {id: 'rc_lowpass', group: 'tran'},
+    {id: 'half_wave_rectifier', group: 'tran'},
+    {id: 'bridge_rectifier', group: 'tran'},
+    {id: 'flyback_diode', group: 'tran'},
+    {id: 'transistor_relay', group: 'tran'},
 ];
 
 /**

@@ -46,6 +46,8 @@
             ],
             "hasModels": false,
             "models": [],
+            "selects": [],
+            "closedLabel": "Position",
             "hasPos": false,
             "posOptions": [],
             "hasClosed": false,
@@ -104,6 +106,14 @@
     <input type="number" step="{{step}}" min="{{min}}" max="{{max}}" class="form-control form-control-sm" data-action="prop" data-key="{{key}}" value="{{value}}" {{^canEdit}}disabled{{/canEdit}}>
 </label>
 {{/fields}}
+{{#selects}}
+<label class="electrolab-field">
+    <span>{{label}}</span>
+    <select class="custom-select custom-select-sm" data-action="prop-select" data-key="{{key}}" {{^canEdit}}disabled{{/canEdit}}>
+        {{#options}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/options}}
+    </select>
+</label>
+{{/selects}}
 {{#hasPos}}
 <label class="electrolab-field">
     <span>{{#str}} prop_spdt, filter_electrolab {{/str}}</span>
@@ -114,7 +124,7 @@
 {{/hasPos}}
 {{#hasClosed}}
 <label class="electrolab-field">
-    <span>{{#str}} prop_closed, filter_electrolab {{/str}}</span>
+    <span>{{closedLabel}}</span>
     <select class="custom-select custom-select-sm" data-action="prop-closed">
         {{#closedOptions}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/closedOptions}}
     </select>

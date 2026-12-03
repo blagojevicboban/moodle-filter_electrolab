@@ -46,6 +46,10 @@ const SIZES = {
     PNP: {w: 60, h: 80},
     NMOS: {w: 60, h: 80},
     PMOS: {w: 60, h: 80},
+    CAPACITOR: {w: 80, h: 40},
+    INDUCTOR: {w: 80, h: 40},
+    WAVE_SOURCE: {w: 60, h: 40},
+    SWITCH_TIMED: {w: 80, h: 40},
     GROUND: {w: 40, h: 40},
     NOTE: {w: 120, h: 40},
 };

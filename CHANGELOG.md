@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 (2026-12-03)
+
+- Phase B, transients: capacitor, inductor, wave generator (sine, square, triangle, pulse) and timed switch. Fixed-step time
+  analysis with backward Euler or the trapezoidal rule; initial conditions zero, DC operating point or set on the parts.
+  Diodes, transistors, LEDs and fuses work in time too.
+- Oscilloscope under the circuit: up to four probes (voltage across or current through any part), cursors A and B with the time
+  between them and the frequency, time and voltage per division, and a table of minimum, maximum, peak to peak, mean, RMS, final
+  value, rise time and time constant. Settings are saved in the circuit.
+- Nine new exercises: RC charging and discharging, RL current rise, series RLC ringing, RC low-pass filter, half-wave and bridge
+  rectifiers with a filter capacitor, flyback diode, transistor switching a relay coil.
+- Golden corpus of 23 transient cases shared by JavaScript and PHP, plus closed-form checks (docs/SEMANTICS.md section 8).
+
 ## 0.3.0 (2026-12-03)
 
 - Phase S, semiconductors: diode, Schottky, Zener, NPN, PNP, N- and P-channel MOSFET with part-number presets (1N4148, BC547,

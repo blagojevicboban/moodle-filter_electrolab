@@ -1,0 +1,77 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template filter_electrolab/scope
+
+    The oscilloscope: run settings, the choice of up to four probes, the plot and its cursor readout.
+
+    Example context (json):
+    {
+        "plotLabel": "Oscilloscope plot",
+        "methods": [{"value": "be", "label": "Backward Euler", "selected": true}, {"value": "trap", "label": "Trapezoidal", "selected": false}],
+        "initials": [{"value": "zero", "label": "Zero", "selected": true}, {"value": "dc", "label": "DC operating point", "selected": false}],
+        "probes": [
+            {"spec": "v:c1", "label": "V(C1)", "checked": true, "disabled": false, "colour": "#0072b2", "dash": ""},
+            {"spec": "i:c1", "label": "I(C1)", "checked": false, "disabled": false, "colour": "transparent", "dash": ""}
+        ]
+    }
+}}
+<h3 class="electrolab-heading">{{#str}} scope_title, filter_electrolab {{/str}}</h3>
+<div class="electrolab-scope-settings">
+    <label class="electrolab-field">
+        <span>{{#str}} scope_stop, filter_electrolab {{/str}}</span>
+        <input type="number" step="any" min="0" class="form-control form-control-sm" data-scope="tstop">
+    </label>
+    <label class="electrolab-field">
+        <span>{{#str}} scope_step, filter_electrolab {{/str}}</span>
+        <input type="number" step="any" min="0" class="form-control form-control-sm" data-scope="dt">
+    </label>
+    <label class="electrolab-field">
+        <span>{{#str}} scope_method, filter_electrolab {{/str}}</span>
+        <select class="custom-select custom-select-sm" data-scope="method">
+            {{#methods}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/methods}}
+        </select>
+    </label>
+    <label class="electrolab-field">
+        <span>{{#str}} scope_initial, filter_electrolab {{/str}}</span>
+        <select class="custom-select custom-select-sm" data-scope="ic">
+            {{#initials}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/initials}}
+        </select>
+    </label>
+    <label class="electrolab-field">
+        <span>{{#str}} scope_tdiv, filter_electrolab {{/str}}</span>
+        <input type="number" step="any" min="0" class="form-control form-control-sm" data-scope="tdiv">
+    </label>
+    <label class="electrolab-field">
+        <span>{{#str}} scope_vdiv, filter_electrolab {{/str}}</span>
+        <input type="number" step="any" min="0" class="form-control form-control-sm" data-scope="vdiv">
+    </label>
+</div>
+<p class="electrolab-scope-error text-danger" data-region="scope-error" role="alert"></p>
+<fieldset class="electrolab-scope-probes">
+    <legend>{{#str}} scope_probes, filter_electrolab {{/str}}</legend>
+    {{#probes}}
+    <label class="electrolab-check">
+        <input type="checkbox" data-scope="probe" data-spec="{{spec}}" {{#checked}}checked{{/checked}} {{#disabled}}disabled{{/disabled}}>
+        <svg class="electrolab-scope-swatch" width="26" height="8" aria-hidden="true"><line x1="0" y1="4" x2="26" y2="4" stroke="{{colour}}" stroke-width="2" stroke-dasharray="{{dash}}"/></svg>
+        <span>{{label}}</span>
+    </label>
+    {{/probes}}
+</fieldset>
+<canvas class="electrolab-scope-plot" data-region="scope-plot" role="img" aria-label="{{plotLabel}}" tabindex="0"></canvas>
+<div class="electrolab-scope-cursors" data-region="scope-cursors">{{#str}} scope_hint, filter_electrolab {{/str}}</div>
+<div class="electrolab-scope-measure" data-region="scope-measure"></div>

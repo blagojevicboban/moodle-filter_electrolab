@@ -32,6 +32,7 @@ A wire joins two pins `node:pin` and is undirected. Any number of wires may meet
 | `AMMETER` | `p`, `n` | - | Zero volts across it, reads $I_{p \to n}$. |
 | `WATTMETER` | `vp`, `vn`, `ip`, `in` | - | Voltage pair like a voltmeter, current pair like an ammeter; reads voltage, current and power. |
 | `OHMMETER` | `p`, `n` | - | Draws nothing from the circuit. Reads the resistance between its pins with every source zeroed (section 5). |
+| `CAPACITOR`, `INDUCTOR`, `WAVE_SOURCE`, `SWITCH_TIMED` | see section 8 | | Time-dependent parts. |
 | `NOTE` | - | - | Text only. |
 
 ## 3. Validation (first error wins)
@@ -99,3 +100,49 @@ the loop; `qtype_electrolab\local\semi_models` and `dc_simulator` mirror both).
 
 Verifier metrics for semiconductors: `region` (expected is the region string) and `semi_value` (node given as `node:key`, key
 one of `ic vce ib vbe id vgs vds`, compared with `tolerance` or `tolerancePct`). `voltage` and `current` also work.
+
+
+## 8. Transients (phase B)
+
+`engine/tran.js` runs a fixed-step time analysis on top of the same stamps; `qtype_electrolab\local\tran_simulator` mirrors it.
+
+New parts:
+
+| Type | Pins | Properties (default, range) | Model |
+|---|---|---|---|
+| `CAPACITOR` | `a`, `b` | `capacitance` (1e-6, 1e-12..1 F), `v0` (0, -1000..1000 V) | Open in DC. In a transient step a conductance and a current source (companion model). |
+| `INDUCTOR` | `a`, `b` | `inductance` (1e-3, 1e-9..100 H), `i0` (0, -100..100 A) | A zero-volt branch (short, current is read) in DC. In a transient step a conductance and a current source. |
+| `WAVE_SOURCE` | `p`, `n` | `shape` (0 sine, 1 square, 2 triangle, 3 pulse), `amplitude` (5), `offset` (0), `frequency` (1000 Hz), `duty` (0.5), `phase` (0, degrees) | Voltage source with the waveform below. In DC its value at t = 0. |
+| `SWITCH_TIMED` | `a`, `b` | `closed` (0; state at the start), `t1` (0.001 s), `t2` (-1) | Like `SWITCH`; the state toggles at `t1` and again at `t2` (a negative time means never). |
+
+Waveforms, with $x = f t + \varphi / 360$ and $\text{frac}$ its fractional part: sine $= \text{offset} + A \sin 2 \pi x$; square
+$= \text{offset} \pm A$ ($+A$ while frac < duty); triangle $= \text{offset} + A (4\,\text{frac} - 1)$ rising then falling, between
+$-A$ and $+A$; pulse $= \text{offset} + A$ while frac < duty, else offset.
+
+Companion models for step $h$ (previous state $v_n$, $i_n$): backward Euler gives a capacitor $G = C/h$ with current source
+$G v_n$ and an inductor $G = h/L$ with source $i_n$. The trapezoidal rule uses $G = 2C/h$ with source $G v_n + i_n$ (capacitor)
+and $G = h/(2L)$ with source $i_n + G v_n$ (inductor). Currents of the two parts are read back as $G v - $ source.
+
+Run settings: `tstop`, `dt` (at most 20000 steps, `dt` not larger than `tstop`), `method` (`be` default or `trap`), `ic`.
+Errors: `bad_tran`, `too_many_steps`. Initial conditions: `zero` (all capacitor voltages and inductor currents 0), `dc` (the DC
+operating point at t = 0: capacitors open, inductors shorted, wave sources at their t = 0 value) and `explicit` (the `v0`
+and `i0` of the parts). Time point 0 is solved with a step of 1e-6 of `dt` and backward Euler, so that the initial states hold
+and every other quantity at t = 0 is consistent with them. LED and fuse states and the Newton starting point carry over from
+one time point to the next; the fuse stays blown.
+
+A timed switch uses the time at the START of the step: a switch with `t1` = 1 ms conducts from the first step that starts at or
+after 1 ms, so it appears to change at the next sample after 1 ms. Wave sources use the time at the END of the step.
+
+Result of `runTransient`: `t[]`, per part `voltages[id][]`, `currents[id][]`, `powers[id][]`, net voltages `net[k][]` with
+`netOfPin`, and `final` (the full DC-style result of the last time point). Signals are named `v:ID`, `i:ID`, `p:ID` or
+`n:ID:PIN`. Measurements of a series: `min max pp mean rms final`, `riseTime` (10 to 90 percent of the way from the first to
+the last value) and `tau` (time to 63.2 percent of that way, counted from the moment the series leaves its first value).
+Everything is interpolated linearly between samples.
+
+Verifier check `tran_measure`: `run` (`tstop dt method ic`) and `expectations` of `{signal, measure, expected, tolerance |
+tolerancePct, time}` with `measure` one of `at` (needs `time`), `min max pp mean rms final rise_time tau`. Without a tolerance
+5 percent of the expected value is allowed. The run settings of the question are used, never those saved in a student answer.
+
+Golden corpus `golden-tran` (23 cases: samples at listed times) is compared with tolerance 1e-9 + 1e-5 relative between
+JavaScript and PHP; `tests/golden/tran.test.mjs` also checks the engine against closed forms (RC, RL, series RLC under and
+over damped, the 0.707 gain at the corner frequency, the flyback decay).

@@ -107,3 +107,81 @@ export function drawSemiSymbol(g, type, hot) {
         drawDiode(g, type, hot);
     }
 }
+
+/**
+ * Format a value with an SI prefix, for example 4.7 µF or 2.5 kHz.
+ *
+ * @param {number} value value in the base unit
+ * @param {string} unit unit symbol
+ * @returns {string}
+ */
+export function formatSI(value, unit) {
+    const prefixes = [[1e9, 'G'], [1e6, 'M'], [1e3, 'k'], [1, ''], [1e-3, 'm'], [1e-6, 'µ'], [1e-9, 'n'], [1e-12, 'p']];
+    const abs = Math.abs(value);
+    if (abs === 0) {
+        return '0 ' + unit;
+    }
+    const [scale, prefix] = prefixes.find(([k]) => abs >= k * 0.9995) || prefixes[prefixes.length - 1];
+    return Number((value / scale).toPrecision(3)) + ' ' + prefix + unit;
+}
+
+/**
+ * Draw a capacitor: two plates between the leads.
+ *
+ * @param {Element} g node group
+ */
+function drawCapacitor(g) {
+    el('path', {'d': 'M0,20 H34 M46,20 H80 M34,6 V34 M46,6 V34', 'class': 'electrolab-dc-stroke'}, g);
+    el('rect', {'x': 30, 'y': 4, 'width': 20, 'height': 32, 'fill': 'transparent'}, g);
+}
+
+/**
+ * Draw an inductor: four humps between the leads.
+ *
+ * @param {Element} g node group
+ */
+function drawInductor(g) {
+    el('path', {'d': 'M0,20 H14 M66,20 H80', 'class': 'electrolab-dc-stroke'}, g);
+    el('path', {
+        'd': 'M14,20 a6.5,10 0 0 1 13,0 a6.5,10 0 0 1 13,0 a6.5,10 0 0 1 13,0 a6.5,10 0 0 1 13,0',
+        'class': 'electrolab-dc-stroke', 'fill': 'none',
+    }, g);
+    el('rect', {'x': 14, 'y': 6, 'width': 52, 'height': 28, 'fill': 'transparent'}, g);
+}
+
+// Glyphs of the wave source, drawn inside its circle (centre 30, 20).
+const WAVE_GLYPHS = [
+    'M18,20 C22,8 26,8 30,20 C34,32 38,32 42,20',
+    'M19,28 V12 H30 V28 H41 V12',
+    'M18,26 L24,14 L36,26 L42,14',
+    'M19,28 V12 H27 V28 H41',
+];
+
+/**
+ * Draw a wave generator: a circle with the glyph of its waveform.
+ *
+ * @param {Element} g node group
+ * @param {number} shape 0 sine, 1 square, 2 triangle, 3 pulse
+ */
+function drawWaveSource(g, shape) {
+    el('path', {'d': 'M0,20 H14 M46,20 H60', 'class': 'electrolab-dc-stroke'}, g);
+    el('circle', {'cx': 30, 'cy': 20, 'r': 16, 'class': 'electrolab-body'}, g);
+    el('path', {'d': WAVE_GLYPHS[shape] || WAVE_GLYPHS[0], 'class': 'electrolab-dc-stroke', 'fill': 'none'}, g);
+}
+
+/**
+ * Draw the symbol of a capacitor, inductor or wave generator.
+ *
+ * @param {Element} g node group
+ * @param {string} type part type
+ * @param {object} p part properties
+ */
+export function drawReactiveSymbol(g, type, p) {
+    if (type === 'CAPACITOR') {
+        drawCapacitor(g);
+    } else if (type === 'INDUCTOR') {
+        drawInductor(g);
+    } else {
+        drawWaveSource(g, p.shape);
+    }
+}

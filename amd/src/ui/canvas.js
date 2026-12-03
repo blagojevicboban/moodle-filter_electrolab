@@ -26,12 +26,13 @@ import {sizeOf, pinPositions, GRID} from './geometry';
 import {routeDc, pinDirection, dcNets} from './dcroute';
 import {TYPES, propsOf} from '../engine/dc';
 import {SEMI_TYPES} from '../engine/semi';
-import {drawSemiSymbol} from './symbols';
+import {drawSemiSymbol, drawReactiveSymbol, formatSI} from './symbols';
 import {t} from './strings';
 
 const NS = 'http://www.w3.org/2000/svg';
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 3;
+// Clickable switches; the timed switch follows its schedule instead.
 const SWITCHES = ['SWITCH', 'SWITCH_SPDT'];
 
 /**
@@ -390,12 +391,15 @@ export class Canvas {
             svgEl('path', {'d': `M0,20 H14 M66,20 H${w}`, 'class': 'electrolab-dc-stroke'}, g);
             svgEl('rect', {'x': 14, 'y': 10, 'width': 52, 'height': 20, 'rx': 2, 'class': 'electrolab-body'}, g);
             this.text(g, 40, 24, formatOhms(p.resistance), 'electrolab-dc-readout');
-        } else if (node.type === 'SWITCH') {
+        } else if (node.type === 'SWITCH' || node.type === 'SWITCH_TIMED') {
             const lever = p.closed === 1 ? 'M24,20 L56,20' : 'M24,20 L54,6';
             svgEl('rect', {'x': 10, 'y': 4, 'width': 60, 'height': 32, 'fill': 'transparent'}, g);
             svgEl('path', {'d': `M0,20 H24 M56,20 H${w} ${lever}`, 'class': 'electrolab-dc-stroke'}, g);
             svgEl('circle', {'cx': 24, 'cy': 20, 'r': 3, 'class': 'electrolab-body'}, g);
             svgEl('circle', {'cx': 56, 'cy': 20, 'r': 3, 'class': 'electrolab-body'}, g);
+            if (node.type === 'SWITCH_TIMED') {
+                this.text(g, 40, h + 12, this.timedLabel(p), 'electrolab-dc-readout');
+            }
         } else if (node.type === 'LED') {
             this.drawLed(g, node, w, h, ok);
         } else if (['VOLTMETER', 'AMMETER', 'OHMMETER'].includes(node.type)) {
@@ -426,10 +430,44 @@ export class Canvas {
         };
         if (SEMI_TYPES.includes(node.type)) {
             this.drawSemi(g, node, w, h, res);
+        } else if (['CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE'].includes(node.type)) {
+            this.drawReactive(g, node, h);
         } else if (methods[node.type]) {
             const stroke = (d) => svgEl('path', {d, 'class': 'electrolab-dc-stroke'}, g);
             this[methods[node.type]]({g, node, w, h, res, p: propsOf(node), stroke});
         }
+    }
+
+    /**
+     * Draw a capacitor, inductor or wave generator with its value.
+     *
+     * @param {Element} g node group
+     * @param {object} node circuit node
+     * @param {number} h height
+     */
+    drawReactive(g, node, h) {
+        const p = propsOf(node);
+        drawReactiveSymbol(g, node.type, p);
+        let label = formatSI(p.capacitance, 'F');
+        let x = 40;
+        if (node.type === 'INDUCTOR') {
+            label = formatSI(p.inductance, 'H');
+        } else if (node.type === 'WAVE_SOURCE') {
+            label = formatSI(p.amplitude, 'V') + ' ' + formatSI(p.frequency, 'Hz');
+            x = 30;
+        }
+        this.text(g, x, h + 12, label, 'electrolab-dc-readout');
+    }
+
+    /**
+     * Short text of the schedule of a timed switch.
+     *
+     * @param {object} p switch properties
+     * @returns {string}
+     */
+    timedLabel(p) {
+        const times = [p.t1, p.t2].filter((x) => x >= 0).map((x) => formatSI(x, 's'));
+        return (p.closed === 1 ? '\u25cf ' : '\u25cb ') + times.join(' \u2192 ');
     }
 
     /**
