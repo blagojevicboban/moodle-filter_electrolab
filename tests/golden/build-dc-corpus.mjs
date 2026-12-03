@@ -35,6 +35,14 @@ const GND = (id = 'gnd') => ({id, type: 'GROUND'});
 const R = (id, resistance = 1000) => ({id, type: 'RESISTOR', label: id.toUpperCase(), props: {resistance}});
 const SW = (id, closed = 1) => ({id, type: 'SWITCH', label: id.toUpperCase(), props: {closed}});
 const LED = (id, props = {}) => ({id, type: 'LED', label: id.toUpperCase(), props});
+const CS = (id, current = 0.01) => ({id, type: 'CURRENT_SOURCE', label: id.toUpperCase(), props: {current}});
+const POT = (id, resistance = 10000, position = 0.5) => ({
+    id, type: 'POTENTIOMETER', label: id.toUpperCase(), props: {resistance, position},
+});
+const SPDT = (id, pos = 0) => ({id, type: 'SWITCH_SPDT', label: id.toUpperCase(), props: {pos}});
+const LAMP = (id, props = {}) => ({id, type: 'LAMP', label: id.toUpperCase(), props});
+const FUSE = (id, ratedCurrent = 0.5) => ({id, type: 'FUSE', label: id.toUpperCase(), props: {ratedCurrent}});
+const WM = (id) => ({id, type: 'WATTMETER', label: id.toUpperCase()});
 const VM = (id) => ({id, type: 'VOLTMETER', label: id.toUpperCase()});
 const AM = (id) => ({id, type: 'AMMETER', label: id.toUpperCase()});
 
@@ -48,8 +56,34 @@ const dc = (title, nodes, wires) => ({
     }),
 });
 
-const solve = (name, description, circuit, expected) => {
+const round6 = (x) => {
+    const r = Math.round(x * 1e6) / 1e6;
+    return r === 0 ? 0 : r;
+};
+const POWER_TYPES = [
+    'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'RESISTOR', 'SWITCH', 'SWITCH_SPDT', 'LAMP', 'FUSE', 'LED', 'WATTMETER',
+];
+
+// Power of a part is the product of its listed voltage and current (sources: power delivered).
+// A case may list `powers` itself (potentiometer); the rest is filled in here from the hand-calculated values.
+const withDefaults = (circuit, expected) => {
+    const e = {lamps: {}, fuses: {}, ...expected};
+    if (!e.powers) {
+        e.powers = {};
+        if (e.status === 'ok') {
+            for (const node of circuit.nodes) {
+                if (POWER_TYPES.includes(node.type)) {
+                    e.powers[node.id] = round6(e.voltages[node.id] * e.currents[node.id]);
+                }
+            }
+        }
+    }
+    return e;
+};
+
+const solve = (name, description, circuit, expectedIn) => {
     counter++;
+    const expected = withDefaults(circuit, expectedIn);
     const fname = String(counter).padStart(2, '0') + '-' + name + '.json';
     files.push([fname, {name, description, circuit, run: {type: 'solve'}, expected}]);
 };
@@ -183,6 +217,87 @@ invalid('invalid-resistance', 'Zero or negative resistance is rejected with bad_
 // 18: Validation: self-wire -> bad_pin.
 invalid('invalid-self-wire', 'Wire connecting a pin to itself is rejected with bad_pin',
     dc('SelfWire', [R('r1', 1000), GND()], ['r1:a>r1:a']), 'bad_pin');
+
+// 19: Ideal current source: 10 mA through 1 kOhm gives 10 V, power 0.1 W delivered and dissipated.
+solve('current-source', '10 mA source drives 1 kOhm: 10 V across it',
+    dc('Cs', [CS('i1', 0.01), R('r1', 1000), GND()], ['i1:p>r1:a', 'r1:b>gnd:gnd', 'i1:n>gnd:gnd']),
+    {status: 'ok',
+        voltages: {i1: 10, r1: 10},
+        currents: {i1: 0.01, r1: 0.01}, leds: {}});
+
+// 20: Potentiometer at position 0.25 across 10 V / 10 kOhm: wiper at 7.5 V (R_aw = 2.5 k, R_wb = 7.5 k).
+// Pot power = 2.5 V * 1 mA + 7.5 V * 1 mA = 10 mW.
+solve('potentiometer-divider', 'Potentiometer at 25 percent from end a: voltmeter on the wiper reads 7.5 V',
+    dc('Pot', [V('v1', 10), POT('rv1', 10000, 0.25), VM('vm'), GND()],
+        ['v1:p>rv1:a', 'rv1:b>gnd:gnd', 'v1:n>gnd:gnd', 'rv1:w>vm:p', 'vm:n>gnd:gnd']),
+    {status: 'ok',
+        voltages: {v1: 10, rv1: 10, vm: 7.5},
+        currents: {v1: 0.001, rv1: 0.001, vm: 0},
+        powers: {v1: 0.01, rv1: 0.01},
+        leds: {}});
+
+// 21: SPDT switch in position 1 selects R2 = 2 kOhm: I = 6 / 2000.001 = 3 mA, R1 branch stays dead.
+solve('spdt-position-b', 'SPDT switch routes the 6 V source to the 2 kOhm branch',
+    dc('Spdt', [V('v1', 6), SPDT('s1', 1), R('r1', 1000), R('r2', 2000), GND()],
+        ['v1:p>s1:c', 's1:a>r1:a', 's1:b>r2:a', 'r1:b>gnd:gnd', 'r2:b>gnd:gnd', 'v1:n>gnd:gnd']),
+    {status: 'ok',
+        voltages: {v1: 6, s1: 0.000003, r1: 0, r2: 5.999997},
+        currents: {v1: 0.003, s1: 0.003, r1: 0, r2: 0.003}, leds: {}});
+
+// 22: 12 V / 2.4 W lamp (60 Ohm) at 6 V: 0.1 A, 0.6 W, a quarter of the rated brightness.
+solve('lamp-dim', 'Lamp at half the rated voltage shines at a quarter of its brightness',
+    dc('LampDim', [V('v1', 6), LAMP('l1'), GND()], ['v1:p>l1:a', 'l1:b>gnd:gnd', 'v1:n>gnd:gnd']),
+    {status: 'ok',
+        voltages: {v1: 6, l1: 6},
+        currents: {v1: 0.1, l1: 0.1},
+        lamps: {l1: {brightness: 0.25, overload: false}},
+        leds: {}});
+
+// 23: The same lamp at 24 V takes 9.6 W, four times the rating: overload.
+solve('lamp-overload', 'Lamp at twice the rated voltage is overloaded and at full brightness',
+    dc('LampOver', [V('v1', 24), LAMP('l1'), GND()], ['v1:p>l1:a', 'l1:b>gnd:gnd', 'v1:n>gnd:gnd']),
+    {status: 'ok',
+        voltages: {v1: 24, l1: 24},
+        currents: {v1: 0.4, l1: 0.4},
+        lamps: {l1: {brightness: 1, overload: true}},
+        leds: {}});
+
+// 24: Fuse 0.5 A in series with 1 kOhm at 5 V: 5 mA, fuse stays intact (0.001 Ohm drops 5 uV).
+solve('fuse-intact', 'Fuse carrying 5 mA with a 0.5 A rating stays intact',
+    dc('FuseOk', [V('v1', 5), FUSE('f1', 0.5), R('r1', 1000), GND()],
+        ['v1:p>f1:a', 'f1:b>r1:a', 'r1:b>gnd:gnd', 'v1:n>gnd:gnd']),
+    {status: 'ok',
+        voltages: {v1: 5, f1: 0.000005, r1: 4.999995},
+        currents: {v1: 0.005, f1: 0.005, r1: 0.005},
+        fuses: {f1: {blown: false}}, leds: {}});
+
+// 25: Fuse 0.1 A with 10 Ohm at 5 V would carry 0.5 A: the fuse blows and the whole 5 V falls across it.
+solve('fuse-blown', 'Fuse rated 0.1 A blows at 0.5 A and opens the circuit',
+    dc('FuseBlow', [V('v1', 5), FUSE('f1', 0.1), R('r1', 10), GND()],
+        ['v1:p>f1:a', 'f1:b>r1:a', 'r1:b>gnd:gnd', 'v1:n>gnd:gnd']),
+    {status: 'ok',
+        voltages: {v1: 5, f1: 5, r1: 0},
+        currents: {v1: 0, f1: 0, r1: 0},
+        fuses: {f1: {blown: true}}, leds: {}});
+
+// 26: Wattmeter in a 10 V / 100 Ohm circuit reads 10 V, 0.1 A, 1 W.
+solve('wattmeter', 'Wattmeter reads 10 V, 0.1 A and 1 W on a 100 Ohm load',
+    dc('Wm', [V('v1', 10), WM('w1'), R('r1', 100), GND()],
+        ['v1:p>w1:vp', 'v1:p>w1:ip', 'w1:vn>gnd:gnd', 'w1:in>r1:a', 'r1:b>gnd:gnd', 'v1:n>gnd:gnd']),
+    {status: 'ok',
+        voltages: {v1: 10, w1: 10, r1: 10},
+        currents: {v1: 0.1, w1: 0.1, r1: 0.1}, leds: {}});
+
+// 27: Current source with nothing on its p side: its node would float to 10 GV, reported as open_circuit.
+solve('open-current-source', 'A current source without a return path is reported as open_circuit',
+    dc('OpenCs', [CS('i1', 0.01), GND()], ['i1:n>gnd:gnd']),
+    {status: 'open_circuit', voltages: {}, currents: {}, leds: {}});
+
+// 28, 29: Validation of the new properties.
+invalid('invalid-pot-position', 'Wiper position above 1 is rejected with bad_prop',
+    dc('BadPot', [POT('rv1', 10000, 1.5), GND()], []), 'bad_prop');
+invalid('invalid-spdt-position', 'SPDT position other than 0 or 1 is rejected with bad_prop',
+    dc('BadSpdt', [SPDT('s1', 2), GND()], []), 'bad_prop');
 
 fs.mkdirSync(OUT, {recursive: true});
 for (const old of fs.readdirSync(OUT).filter((f) => f.endsWith('.json'))) {

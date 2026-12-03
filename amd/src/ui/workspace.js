@@ -38,13 +38,46 @@ const PALETTE = [
 
 const DEFAULTS = {
     VOLTAGE_SOURCE: {label: 'V', props: {voltage: 5}},
+    CURRENT_SOURCE: {label: 'I', props: {current: 0.01}},
     RESISTOR: {label: 'R', props: {resistance: 1000}},
+    POTENTIOMETER: {label: 'RV', props: {resistance: 10000, position: 0.5}},
     SWITCH: {label: 'S', props: {closed: 1}},
+    SWITCH_SPDT: {label: 'S', props: {pos: 0}},
+    LAMP: {label: 'L', props: {resistance: 60, ratedPower: 2.4}},
+    FUSE: {label: 'F', props: {ratedCurrent: 0.5}},
+    WATTMETER: {label: 'W'},
     LED: {label: 'D', props: {vf: 2, rOn: 20, maxCurrent: 0.03}},
     VOLTMETER: {label: 'VM'},
     AMMETER: {label: 'AM'},
     NOTE: {label: 'Note'},
 };
+
+// Number fields of the properties panel: property key, label string, bounds and step.
+const FIELDS = {
+    VOLTAGE_SOURCE: [{key: 'voltage', str: 'prop_voltage', min: 0, max: 100, step: 0.5}],
+    CURRENT_SOURCE: [{key: 'current', str: 'prop_current', min: 0, max: 10, step: 0.001}],
+    RESISTOR: [{key: 'resistance', str: 'prop_resistance', min: 0.1, max: 10000000, step: 10}],
+    POTENTIOMETER: [
+        {key: 'resistance', str: 'prop_resistance', min: 1, max: 10000000, step: 100},
+        {key: 'position', str: 'prop_position', min: 0, max: 1, step: 0.05},
+    ],
+    LAMP: [
+        {key: 'resistance', str: 'prop_resistance', min: 0.1, max: 100000, step: 1},
+        {key: 'ratedPower', str: 'prop_rated_power', min: 0.001, max: 10000, step: 0.1},
+    ],
+    FUSE: [{key: 'ratedCurrent', str: 'prop_rated_current', min: 0.001, max: 100, step: 0.01}],
+    LED: [{key: 'vf', str: 'prop_vf', min: 0.1, max: 10, step: 0.1}],
+};
+
+/**
+ * Format a power for the results table.
+ *
+ * @param {number} w watts
+ * @returns {string}
+ */
+function formatPower(w) {
+    return Math.abs(w) < 1 && Math.abs(w) >= 0.0001 ? Number((w * 1000).toFixed(2)) + ' mW' : Number(w.toFixed(3)) + ' W';
+}
 
 /**
  * Format a current for the results table.
@@ -217,6 +250,15 @@ export class Workspace {
         if (this.result.status === 'short_circuit') {
             return t('status_short');
         }
+        if (this.result.status === 'open_circuit') {
+            return t('status_open_circuit');
+        }
+        if (Object.values(this.result.fuses || {}).some((f) => f.blown)) {
+            return t('status_fuse_blown');
+        }
+        if (Object.values(this.result.lamps || {}).some((l) => l.overload)) {
+            return t('status_lamp_overload');
+        }
         const over = Object.values(this.result.leds || {}).some((l) => l.overcurrent);
         return over ? t('status_overcurrent') : '';
     }
@@ -245,7 +287,11 @@ export class Workspace {
     toggle(id) {
         const node = this.node(id);
         node.props = node.props || {};
-        node.props.closed = propsOf(node).closed === 1 ? 0 : 1;
+        if (node.type === 'SWITCH_SPDT') {
+            node.props.pos = propsOf(node).pos === 0 ? 1 : 0;
+        } else {
+            node.props.closed = propsOf(node).closed === 1 ? 0 : 1;
+        }
         this.result = solveCircuit(this.circuit);
         this.refresh();
         this.renderInspector();
@@ -539,12 +585,14 @@ export class Workspace {
             'prop-label': () => node && this.setProp(node, () => {
                 node.label = value;
             }),
-            'prop-voltage': numeric(0, 100, 'voltage'),
-            'prop-resistance': numeric(0.1, 10000000, 'resistance'),
-            'prop-vf': numeric(0.1, 10, 'vf'),
+            'prop': () => numeric(Number(field.min), Number(field.max), field.dataset.key)(),
             'prop-closed': () => node && this.setProp(node, () => {
                 node.props = node.props || {};
                 node.props.closed = Number(value) ? 1 : 0;
+            }),
+            'prop-pos': () => node && this.setProp(node, () => {
+                node.props = node.props || {};
+                node.props.pos = Number(value) ? 1 : 0;
             }),
             'connect-pin': () => node && this.connect(value, node.id + ':' + field.dataset.pin),
         };
@@ -683,17 +731,19 @@ export class Workspace {
             canEdit: this.editable && (!node.locked || this.lockable),
             lockable: this.lockable,
             hasLabel: node.type !== 'GROUND',
-            hasVoltage: node.type === 'VOLTAGE_SOURCE',
-            voltage: p.voltage === undefined ? 5 : p.voltage,
-            hasResistance: node.type === 'RESISTOR',
-            resistance: p.resistance === undefined ? 1000 : p.resistance,
+            fields: (FIELDS[node.type] || []).map((f) => ({
+                key: f.key, label: t(f.str), min: f.min, max: f.max, step: f.step, value: p[f.key],
+            })),
+            hasPos: node.type === 'SWITCH_SPDT',
+            posOptions: [
+                {value: 0, label: t('spdt_a'), selected: p.pos === 0},
+                {value: 1, label: t('spdt_b'), selected: p.pos === 1},
+            ],
             hasClosed: node.type === 'SWITCH',
             closedOptions: [
                 {value: 1, label: t('switch_closed'), selected: p.closed === 1},
                 {value: 0, label: t('switch_open'), selected: p.closed === 0},
             ],
-            hasVf: node.type === 'LED',
-            vf: p.vf === undefined ? 2 : p.vf,
             pins: this.pinSelectsContext(node),
         };
     }
@@ -731,8 +781,21 @@ export class Workspace {
                 state = info.overcurrent ? t('led_overcurrent') : t(info.lit ? 'led_lit' : 'led_off');
             } else if (n.type === 'SWITCH') {
                 state = t(propsOf(n).closed === 1 ? 'switch_closed' : 'switch_open');
+            } else if (n.type === 'SWITCH_SPDT') {
+                state = t(propsOf(n).pos === 0 ? 'spdt_a' : 'spdt_b');
+            } else if (n.type === 'LAMP' && this.result.lamps[n.id]) {
+                const info = this.result.lamps[n.id];
+                warn = info.overload;
+                state = info.overload ? t('lamp_overload') : Math.round(info.brightness * 100) + ' %';
+            } else if (n.type === 'FUSE' && this.result.fuses[n.id]) {
+                warn = this.result.fuses[n.id].blown;
+                state = t(warn ? 'fuse_blown' : 'fuse_ok');
             }
-            return {label: n.label || n.id, voltage: Number(v.toFixed(3)) + ' V', current: formatCurrent(cur), state, warn};
+            const pw = this.result.powers[n.id];
+            return {
+                label: n.label || n.id, voltage: Number(v.toFixed(3)) + ' V', current: formatCurrent(cur),
+                power: pw === undefined ? '' : formatPower(pw), state, warn,
+            };
         });
         return {hasTable: rows.length > 0, rows, message: ''};
     }

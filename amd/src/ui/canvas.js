@@ -30,7 +30,7 @@ import {t} from './strings';
 const NS = 'http://www.w3.org/2000/svg';
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 3;
-const SWITCHES = ['SWITCH'];
+const SWITCHES = ['SWITCH', 'SWITCH_SPDT'];
 
 /**
  * Format a resistance value in ohms with a compact unit.
@@ -59,6 +59,19 @@ function formatAmps(a) {
         return Number((a * 1000).toFixed(1)) + ' mA';
     }
     return Number(a.toFixed(2)) + ' A';
+}
+
+/**
+ * Format a power in W or mW.
+ *
+ * @param {number} w watts
+ * @returns {string}
+ */
+function formatWatts(w) {
+    if (Math.abs(w) < 1 && Math.abs(w) >= 0.0001) {
+        return Number((w * 1000).toFixed(1)) + ' mW';
+    }
+    return Number(w.toFixed(2)) + ' W';
 }
 
 /**
@@ -327,6 +340,15 @@ export class Canvas {
         if (node.type === 'RESISTOR') {
             return formatOhms(propsOf(node).resistance);
         }
+        if (node.type === 'CURRENT_SOURCE') {
+            return formatAmps(propsOf(node).current);
+        }
+        if (node.type === 'WATTMETER') {
+            return formatWatts(this.result.powers[node.id] || 0);
+        }
+        if (node.type === 'LAMP' || node.type === 'FUSE') {
+            return formatWatts(this.result.powers[node.id] || 0);
+        }
         return '';
     }
 
@@ -366,7 +388,121 @@ export class Canvas {
             this.drawLed(g, node, w, h, ok);
         } else if (node.type === 'VOLTMETER' || node.type === 'AMMETER') {
             this.drawMeter(g, node, w, h, ok);
+        } else {
+            this.drawExtra(g, node, w, h, ok);
         }
+    }
+
+    /**
+     * Draw the parts added in phase A: current source, potentiometer, SPDT switch, lamp, fuse, wattmeter.
+     *
+     * @param {Element} g node group
+     * @param {object} node circuit node
+     * @param {number} w width
+     * @param {number} h height
+     * @param {boolean} ok solver status is ok
+     */
+    drawExtra(g, node, w, h, ok) {
+        const res = ok ? this.result : null;
+        const methods = {
+            CURRENT_SOURCE: 'drawCurrentSource',
+            POTENTIOMETER: 'drawPotentiometer',
+            SWITCH_SPDT: 'drawSpdt',
+            LAMP: 'drawLamp',
+            FUSE: 'drawFuse',
+            WATTMETER: 'drawWattmeter',
+        };
+        if (methods[node.type]) {
+            const stroke = (d) => svgEl('path', {d, 'class': 'electrolab-dc-stroke'}, g);
+            this[methods[node.type]]({g, node, w, h, res, p: propsOf(node), stroke});
+        }
+    }
+
+    /**
+     * Draw a DC current source.
+     *
+     * @param {object} c drawing context with g, node, w, h, res, p and stroke
+     */
+    drawCurrentSource(c) {
+        const {g, w, h, p, stroke} = c;
+        stroke(`M0,20 H14 M46,20 H${w}`);
+        svgEl('circle', {'cx': 30, 'cy': 20, 'r': 16, 'class': 'electrolab-body'}, g);
+        stroke('M30,29 V11 M25,16 L30,10 L35,16');
+        this.text(g, 30, h + 12, formatAmps(p.current), 'electrolab-dc-readout');
+    }
+
+    /**
+     * Draw a potentiometer with its wiper.
+     *
+     * @param {object} c drawing context with g, node, w, h, res, p and stroke
+     */
+    drawPotentiometer(c) {
+        const {g, w, h, p, stroke} = c;
+        stroke(`M0,20 H14 M66,20 H${w}`);
+        svgEl('rect', {'x': 14, 'y': 10, 'width': 52, 'height': 20, 'rx': 2, 'class': 'electrolab-body'}, g);
+        const wx = 14 + 52 * p.position;
+        stroke(`M40,0 V5 H${wx} V9 M${wx - 4},4 L${wx},10 L${wx + 4},4`);
+        this.text(g, 40, h + 12, formatOhms(p.resistance) + ' / ' + Math.round(p.position * 100) + '%',
+            'electrolab-dc-readout');
+    }
+
+    /**
+     * Draw a single pole double throw switch.
+     *
+     * @param {object} c drawing context with g, node, w, h, res, p and stroke
+     */
+    drawSpdt(c) {
+        const {g, w, p, stroke} = c;
+        const to = p.pos === 0 ? 10 : 50;
+        stroke(`M0,30 H20 M60,10 H${w} M60,50 H${w} M20,30 L58,${to}`);
+        svgEl('rect', {'x': 10, 'y': 0, 'width': 60, 'height': 60, 'fill': 'transparent'}, g);
+        [[20, 30], [60, 10], [60, 50]].forEach(([x, y]) => svgEl('circle', {'cx': x, 'cy': y, 'r': 3,
+            'class': 'electrolab-body'}, g));
+    }
+
+    /**
+     * Draw a lamp whose glow follows its power.
+     *
+     * @param {object} c drawing context with g, node, w, h, res, p and stroke
+     */
+    drawLamp(c) {
+        const {g, node, w, h, res, stroke} = c;
+        const info = res && res.lamps[node.id] ? res.lamps[node.id] : {brightness: 0, overload: false};
+        const style = info.overload ? '' : `fill: rgba(255, 210, 0, ${info.brightness})`;
+        svgEl('circle', {'cx': 30, 'cy': 20, 'r': 16, 'class': 'electrolab-body' + (info.overload ? ' dc-led-over' : ''),
+            'style': style}, g);
+        stroke(`M0,20 H14 M46,20 H${w} M19,9 L41,31 M41,9 L19,31`);
+        if (res) {
+            this.text(g, 30, h + 12, formatWatts(res.powers[node.id] || 0), 'electrolab-dc-readout');
+        }
+    }
+
+    /**
+     * Draw a fuse, broken when it has blown.
+     *
+     * @param {object} c drawing context with g, node, w, h, res, p and stroke
+     */
+    drawFuse(c) {
+        const {g, node, w, h, res, p, stroke} = c;
+        const blown = !!(res && res.fuses[node.id] && res.fuses[node.id].blown);
+        stroke(`M0,20 H14 M66,20 H${w}`);
+        svgEl('rect', {'x': 14, 'y': 12, 'width': 52, 'height': 16, 'rx': 2,
+            'class': 'electrolab-body' + (blown ? ' dc-led-over' : '')}, g);
+        stroke(blown ? 'M18,20 H34 M46,20 H62' : 'M18,20 H62');
+        this.text(g, 40, h + 12, blown ? '\u00d7' : formatAmps(p.ratedCurrent), 'electrolab-dc-readout');
+    }
+
+    /**
+     * Draw a wattmeter with its live reading.
+     *
+     * @param {object} c drawing context with g, node, w, h, res, p and stroke
+     */
+    drawWattmeter(c) {
+        const {g, node, h, res, stroke} = c;
+        stroke('M0,30 H8 M52,30 H60 M18,60 V49 M42,60 V49');
+        svgEl('circle', {'cx': 30, 'cy': 30, 'r': 22, 'class': 'electrolab-body dc-meter'}, g);
+        this.text(g, 30, 35, 'W', 'electrolab-type');
+        this.text(g, 30, h + 12, res ? formatWatts(res.powers[node.id] || 0) : '\u2014', 'electrolab-dc-readout');
     }
 
     /**

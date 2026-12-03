@@ -32,8 +32,21 @@ const SIZES = {
     LED: {w: 60, h: 40},
     VOLTMETER: {w: 60, h: 40},
     AMMETER: {w: 60, h: 40},
+    CURRENT_SOURCE: {w: 60, h: 40},
+    POTENTIOMETER: {w: 80, h: 40},
+    SWITCH_SPDT: {w: 80, h: 60},
+    LAMP: {w: 60, h: 40},
+    FUSE: {w: 80, h: 40},
+    WATTMETER: {w: 60, h: 60},
     GROUND: {w: 40, h: 40},
     NOTE: {w: 120, h: 40},
+};
+
+// Parts with more than two pins: pin positions relative to the node origin.
+const PIN_POSITIONS = {
+    POTENTIOMETER: {a: {x: 0, y: 20}, b: {x: 80, y: 20}, w: {x: 40, y: 0}},
+    SWITCH_SPDT: {c: {x: 0, y: 30}, a: {x: 80, y: 10}, b: {x: 80, y: 50}},
+    WATTMETER: {ip: {x: 0, y: 30}, 'in': {x: 60, y: 30}, vp: {x: 18, y: 60}, vn: {x: 42, y: 60}},
 };
 
 /**
@@ -59,7 +72,9 @@ export function pinPositions(node) {
     }
     const {w, h} = sizeOf(node);
     const names = pinsOf(node) || [];
-    if (node.type === 'GROUND') {
+    if (PIN_POSITIONS[node.type]) {
+        result.pins = Object.assign({}, PIN_POSITIONS[node.type]);
+    } else if (node.type === 'GROUND') {
         result.pins.gnd = {x: w / 2, y: 0};
     } else if (names.length === 2) {
         result.pins[names[0]] = {x: 0, y: h / 2};

@@ -27,19 +27,41 @@ const GMIN = 1e-12;
 const R_SWITCH_CLOSED = 0.001;
 const PIVOT_EPS = 1e-12;
 const LED_EPS = 1e-9;
+const FUSE_EPS = 1e-9;
+const LAMP_OVERLOAD = 1.2;
+const OPEN_VOLTAGE = 1e6;
 
 export const TYPES = [
-    'VOLTAGE_SOURCE', 'GROUND', 'RESISTOR', 'SWITCH', 'LED', 'VOLTMETER', 'AMMETER',
+    'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'GROUND', 'RESISTOR', 'POTENTIOMETER', 'SWITCH', 'SWITCH_SPDT', 'LAMP',
+    'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER',
+];
+
+// Parts that carry a measured or source current through a branch row of the MNA matrix.
+const BRANCH_PINS = {
+    VOLTAGE_SOURCE: ['p', 'n'],
+    AMMETER: ['p', 'n'],
+    WATTMETER: ['ip', 'in'],
+};
+
+// Parts whose power is the product of their voltage and current readings.
+const POWER_TYPES = [
+    'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'RESISTOR', 'SWITCH', 'SWITCH_SPDT', 'LAMP', 'FUSE', 'LED', 'WATTMETER',
 ];
 
 const PINS = {
     VOLTAGE_SOURCE: ['p', 'n'],
+    CURRENT_SOURCE: ['p', 'n'],
     GROUND: ['gnd'],
     RESISTOR: ['a', 'b'],
+    POTENTIOMETER: ['a', 'w', 'b'],
     SWITCH: ['a', 'b'],
+    SWITCH_SPDT: ['c', 'a', 'b'],
+    LAMP: ['a', 'b'],
+    FUSE: ['a', 'b'],
     LED: ['a', 'k'],
     VOLTMETER: ['p', 'n'],
     AMMETER: ['p', 'n'],
+    WATTMETER: ['vp', 'vn', 'ip', 'in'],
 };
 
 /**
@@ -52,6 +74,30 @@ export function pinsOf(node) {
     return (node && PINS[node.type]) ? PINS[node.type] : null;
 }
 
+const DEFAULT_PROPS = {
+    VOLTAGE_SOURCE: {voltage: 5},
+    CURRENT_SOURCE: {current: 0.01},
+    RESISTOR: {resistance: 1000},
+    POTENTIOMETER: {resistance: 10000, position: 0.5},
+    SWITCH: {closed: 1},
+    SWITCH_SPDT: {pos: 0},
+    LAMP: {resistance: 60, ratedPower: 2.4},
+    FUSE: {ratedCurrent: 0.5},
+    LED: {vf: 2, rOn: 20, maxCurrent: 0.03},
+};
+
+// Allowed range [min, max] of every numeric property; switch positions must be 0 or 1.
+const RANGES = {
+    VOLTAGE_SOURCE: {voltage: [0, 100]},
+    CURRENT_SOURCE: {current: [0, 10]},
+    RESISTOR: {resistance: [0.1, 10000000]},
+    POTENTIOMETER: {resistance: [1, 10000000], position: [0, 1]},
+    LAMP: {resistance: [0.1, 100000], ratedPower: [0.001, 10000]},
+    FUSE: {ratedCurrent: [0.001, 100]},
+    LED: {vf: [0.1, 10], rOn: [1, 10000], maxCurrent: [0.001, 1]},
+};
+const SWITCH_PROPS = {SWITCH: 'closed', SWITCH_SPDT: 'pos'};
+
 /**
  * Default property values for a DC node.
  *
@@ -59,24 +105,16 @@ export function pinsOf(node) {
  * @returns {object}
  */
 export function propsOf(node) {
-    const p = (node && node.props) || {};
-    if (node.type === 'VOLTAGE_SOURCE') {
-        return {voltage: p.voltage === undefined ? 5 : p.voltage};
+    const defaults = node && DEFAULT_PROPS[node.type];
+    if (!defaults) {
+        return {};
     }
-    if (node.type === 'RESISTOR') {
-        return {resistance: p.resistance === undefined ? 1000 : p.resistance};
-    }
-    if (node.type === 'SWITCH') {
-        return {closed: p.closed === undefined ? 1 : p.closed};
-    }
-    if (node.type === 'LED') {
-        return {
-            vf: p.vf === undefined ? 2 : p.vf,
-            rOn: p.rOn === undefined ? 20 : p.rOn,
-            maxCurrent: p.maxCurrent === undefined ? 0.03 : p.maxCurrent,
-        };
-    }
-    return {};
+    const p = node.props || {};
+    const out = {};
+    Object.keys(defaults).forEach((key) => {
+        out[key] = p[key] === undefined ? defaults[key] : p[key];
+    });
+    return out;
 }
 
 /**
@@ -99,19 +137,14 @@ function inRange(value, min, max) {
  */
 function checkProps(node) {
     const p = propsOf(node);
-    if (node.type === 'VOLTAGE_SOURCE') {
-        return inRange(p.voltage, 0, 100) ? null : 'bad_prop';
+    const ranges = RANGES[node.type] || {};
+    for (const key of Object.keys(ranges)) {
+        if (!inRange(p[key], ranges[key][0], ranges[key][1])) {
+            return 'bad_prop';
+        }
     }
-    if (node.type === 'RESISTOR') {
-        return inRange(p.resistance, 0.1, 10000000) ? null : 'bad_prop';
-    }
-    if (node.type === 'SWITCH') {
-        return p.closed === 0 || p.closed === 1 ? null : 'bad_prop';
-    }
-    if (node.type === 'LED') {
-        return inRange(p.vf, 0.1, 10) && inRange(p.rOn, 1, 10000) && inRange(p.maxCurrent, 0.001, 1) ? null : 'bad_prop';
-    }
-    return null;
+    const sw = SWITCH_PROPS[node.type];
+    return sw && p[sw] !== 0 && p[sw] !== 1 ? 'bad_prop' : null;
 }
 
 /**
@@ -312,50 +345,98 @@ function stampConductance(a, na, nb, g) {
 }
 
 /**
- * Assemble and solve the linear MNA system for a given set of LED ON states.
+ * Stamp a current of i amperes flowing out of net na into net nb through an ideal source.
+ *
+ * @param {number[]} b right-hand side
+ * @param {number} na net the current leaves (current flows out of this terminal into the circuit)
+ * @param {number} nb net the current returns to
+ * @param {number} i current in amperes
+ */
+function stampCurrent(b, na, nb, i) {
+    if (na > 0) {
+        b[na - 1] += i;
+    }
+    if (nb > 0) {
+        b[nb - 1] -= i;
+    }
+}
+
+/**
+ * Stamp the conductances and sources of every non-branch part.
+ *
+ * @param {object} ctx solver context {a, b, pinNet, leds, fuses}
+ * @param {object} node circuit node
+ */
+function stampNode(ctx, node) {
+    const {a, b, pinNet} = ctx;
+    const net = (pin) => pinNet.get(node.id + ':' + pin);
+    const p = propsOf(node);
+    const gClosed = 1 / R_SWITCH_CLOSED;
+    switch (node.type) {
+        case 'RESISTOR':
+            stampConductance(a, net('a'), net('b'), 1 / p.resistance);
+            break;
+        case 'LAMP':
+            stampConductance(a, net('a'), net('b'), 1 / p.resistance);
+            break;
+        case 'POTENTIOMETER':
+            stampConductance(a, net('a'), net('w'), 1 / Math.max(p.resistance * p.position, R_SWITCH_CLOSED));
+            stampConductance(a, net('w'), net('b'), 1 / Math.max(p.resistance * (1 - p.position), R_SWITCH_CLOSED));
+            break;
+        case 'SWITCH':
+            if (p.closed === 1) {
+                stampConductance(a, net('a'), net('b'), gClosed);
+            }
+            break;
+        case 'SWITCH_SPDT':
+            stampConductance(a, net('c'), net(p.pos === 0 ? 'a' : 'b'), gClosed);
+            break;
+        case 'FUSE':
+            if (!ctx.fuses.get(node.id)) {
+                stampConductance(a, net('a'), net('b'), gClosed);
+            }
+            break;
+        case 'CURRENT_SOURCE':
+            stampCurrent(b, net('p'), net('n'), p.current);
+            break;
+        case 'LED':
+            if (ctx.leds.get(node.id)) {
+                stampConductance(a, net('a'), net('k'), 1 / p.rOn);
+                stampCurrent(b, net('a'), net('k'), p.vf / p.rOn);
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+/**
+ * Assemble and solve the linear MNA system for given LED ON states and blown fuses.
  *
  * @param {object} circuit validated DC circuit
  * @param {Map<string, number>} pinNet net index by pin key
  * @param {number} netCount number of non-ground nets
- * @param {object[]} branches VOLTAGE_SOURCE and AMMETER nodes
- * @param {Map<string, boolean>} ledState whether each LED is conducting
+ * @param {object[]} branches nodes that need a branch current row
+ * @param {Map<string, boolean>} leds whether each LED is conducting
+ * @param {Map<string, boolean>} fuses whether each fuse is blown
  * @returns {number[]|null} solution vector [V1..VN, Ib0..IbM-1] or null
  */
-function solveStep(circuit, pinNet, netCount, branches, ledState) {
+function solveStep(circuit, pinNet, netCount, branches, leds, fuses) {
     const size = netCount + branches.length;
     const a = Array.from({length: size}, () => new Array(size).fill(0));
     const b = new Array(size).fill(0);
     for (let i = 0; i < netCount; i++) {
         a[i][i] += GMIN;
     }
+    const ctx = {a, b, pinNet, leds, fuses};
     for (const node of circuit.nodes) {
-        if (node.type === 'RESISTOR') {
-            const p = propsOf(node);
-            stampConductance(a, pinNet.get(node.id + ':a'), pinNet.get(node.id + ':b'), 1 / p.resistance);
-        } else if (node.type === 'SWITCH') {
-            const p = propsOf(node);
-            if (p.closed === 1) {
-                stampConductance(a, pinNet.get(node.id + ':a'), pinNet.get(node.id + ':b'), 1 / R_SWITCH_CLOSED);
-            }
-        } else if (node.type === 'LED' && ledState.get(node.id)) {
-            const p = propsOf(node);
-            const na = pinNet.get(node.id + ':a');
-            const nk = pinNet.get(node.id + ':k');
-            const g = 1 / p.rOn;
-            const ieq = p.vf / p.rOn;
-            stampConductance(a, na, nk, g);
-            if (na > 0) {
-                b[na - 1] += ieq;
-            }
-            if (nk > 0) {
-                b[nk - 1] -= ieq;
-            }
-        }
+        stampNode(ctx, node);
     }
     branches.forEach((node, idx) => {
         const row = netCount + idx;
-        const np = pinNet.get(node.id + ':p');
-        const nn = pinNet.get(node.id + ':n');
+        const [pinP, pinN] = BRANCH_PINS[node.type];
+        const np = pinNet.get(node.id + ':' + pinP);
+        const nn = pinNet.get(node.id + ':' + pinN);
         if (np > 0) {
             a[np - 1][row] += 1;
             a[row][np - 1] += 1;
@@ -381,101 +462,163 @@ function netVoltage(sol, net) {
 }
 
 /**
- * Extract component voltages, currents, pin potentials and LED states from a converged solution.
+ * Voltage, current and special results of one part from a converged solution.
+ *
+ * @param {object} ctx {pinNet, sol, branchIdx, leds, fuses}
+ * @param {object} node circuit node
+ * @returns {{v: number, i: number, extra: object|null}|null} readings or null for parts without any
+ */
+function readPart(ctx, node) {
+    const {pinNet, sol, branchIdx} = ctx;
+    const vOf = (pa, pb) => netVoltage(sol, pinNet.get(node.id + ':' + pa)) - netVoltage(sol, pinNet.get(node.id + ':' + pb));
+    const p = propsOf(node);
+    switch (node.type) {
+        case 'VOLTAGE_SOURCE':
+            return {v: round6(vOf('p', 'n')), i: round6(-sol[branchIdx.get(node.id)])};
+        case 'AMMETER':
+            return {v: round6(vOf('p', 'n')), i: round6(sol[branchIdx.get(node.id)])};
+        case 'VOLTMETER':
+            return {v: round6(vOf('p', 'n')), i: 0};
+        case 'WATTMETER':
+            return {v: round6(vOf('vp', 'vn')), i: round6(sol[branchIdx.get(node.id)])};
+        case 'CURRENT_SOURCE':
+            return {v: round6(vOf('p', 'n')), i: round6(p.current)};
+        case 'RESISTOR':
+        case 'LAMP':
+            return {v: round6(vOf('a', 'b')), i: round6(vOf('a', 'b') / p.resistance)};
+        case 'POTENTIOMETER': {
+            const vaw = round6(vOf('a', 'w'));
+            const vwb = round6(vOf('w', 'b'));
+            const iaw = round6(vOf('a', 'w') / Math.max(p.resistance * p.position, R_SWITCH_CLOSED));
+            const iwb = round6(vOf('w', 'b') / Math.max(p.resistance * (1 - p.position), R_SWITCH_CLOSED));
+            return {v: round6(vOf('a', 'b')), i: iaw, power: round6(round6(vaw * iaw) + round6(vwb * iwb)), wiper: iwb};
+        }
+        case 'SWITCH':
+            return {v: round6(vOf('a', 'b')), i: p.closed === 1 ? round6(vOf('a', 'b') / R_SWITCH_CLOSED) : 0};
+        case 'SWITCH_SPDT': {
+            const to = p.pos === 0 ? 'a' : 'b';
+            return {v: round6(vOf('c', to)), i: round6(vOf('c', to) / R_SWITCH_CLOSED)};
+        }
+        case 'FUSE':
+            return {v: round6(vOf('a', 'b')), i: ctx.fuses.get(node.id) ? 0 : round6(vOf('a', 'b') / R_SWITCH_CLOSED)};
+        case 'LED': {
+            const v = vOf('a', 'k');
+            const on = ctx.leds.get(node.id);
+            return {v: round6(v), i: round6(on ? Math.max(0, (v - p.vf) / p.rOn) : 0)};
+        }
+        default:
+            return null;
+    }
+}
+
+/**
+ * Extract component voltages, currents, powers, pin potentials and part states from a converged solution.
+ *
+ * @param {object} circuit validated DC circuit
+ * @param {object} ctx {pinNet, sol, branchIdx, leds, fuses}
+ * @returns {object} result with status ok
+ */
+function collectResults(circuit, ctx) {
+    const pinVoltages = {};
+    ctx.pinNet.forEach((net, key) => {
+        pinVoltages[key] = round6(netVoltage(ctx.sol, net));
+    });
+    const out = {status: 'ok', voltages: {}, currents: {}, powers: {}, pinVoltages, leds: {}, lamps: {}, fuses: {}};
+    for (const node of circuit.nodes) {
+        const r = readPart(ctx, node);
+        if (!r) {
+            continue;
+        }
+        const p = propsOf(node);
+        out.voltages[node.id] = r.v;
+        out.currents[node.id] = r.i;
+        if (r.power !== undefined) {
+            out.powers[node.id] = r.power;
+        } else if (POWER_TYPES.includes(node.type)) {
+            out.powers[node.id] = round6(r.v * r.i);
+        }
+        if (node.type === 'LED') {
+            out.leds[node.id] = {on: ctx.leds.get(node.id), lit: r.i >= 0.001, overcurrent: r.i > p.maxCurrent};
+        } else if (node.type === 'LAMP') {
+            out.lamps[node.id] = {
+                brightness: round6(Math.min(1, out.powers[node.id] / p.ratedPower)),
+                overload: out.powers[node.id] > LAMP_OVERLOAD * p.ratedPower,
+            };
+        } else if (node.type === 'FUSE') {
+            out.fuses[node.id] = {blown: ctx.fuses.get(node.id)};
+        }
+    }
+    return out;
+}
+
+/**
+ * Update the LED and fuse states from a solution.
  *
  * @param {object} circuit validated DC circuit
  * @param {Map<string, number>} pinNet net index by pin key
- * @param {number} netCount non-ground net count
- * @param {object[]} branches VOLTAGE_SOURCE and AMMETER nodes
- * @param {Map<string, boolean>} ledState converged LED ON states
- * @param {number[]} sol MNA solution vector
- * @returns {{status: string, voltages: object, currents: object, pinVoltages: object, leds: object}}
+ * @param {number[]} sol solution vector
+ * @param {Map<string, boolean>} leds LED states (mutated)
+ * @param {Map<string, boolean>} fuses fuse states (mutated)
+ * @returns {boolean} whether any state changed
  */
-function collectResults(circuit, pinNet, netCount, branches, ledState, sol) {
-    const pinVoltages = {};
-    pinNet.forEach((net, key) => {
-        pinVoltages[key] = round6(netVoltage(sol, net));
-    });
-    const branchIdx = new Map(branches.map((n, i) => [n.id, netCount + i]));
-    const voltages = {};
-    const currents = {};
-    const ledResults = {};
+function updateStates(circuit, pinNet, sol, leds, fuses) {
+    let changed = false;
     for (const node of circuit.nodes) {
-        const t = node.type;
-        if (t === 'VOLTAGE_SOURCE' || t === 'AMMETER' || t === 'VOLTMETER') {
-            const vp = netVoltage(sol, pinNet.get(node.id + ':p'));
-            const vn = netVoltage(sol, pinNet.get(node.id + ':n'));
-            voltages[node.id] = round6(vp - vn);
-            if (t === 'VOLTAGE_SOURCE') {
-                currents[node.id] = round6(-sol[branchIdx.get(node.id)]);
-            } else if (t === 'AMMETER') {
-                currents[node.id] = round6(sol[branchIdx.get(node.id)]);
-            } else {
-                currents[node.id] = 0;
+        const p = propsOf(node);
+        const vOf = (pa, pb) => netVoltage(sol, pinNet.get(node.id + ':' + pa)) - netVoltage(sol, pinNet.get(node.id + ':' + pb));
+        if (node.type === 'LED') {
+            const vd = vOf('a', 'k');
+            const isOn = leds.get(node.id);
+            if (!isOn && vd > p.vf + LED_EPS) {
+                leds.set(node.id, true);
+                changed = true;
+            } else if (isOn && (vd - p.vf) / p.rOn < -LED_EPS) {
+                leds.set(node.id, false);
+                changed = true;
             }
-        } else if (t === 'RESISTOR') {
-            const p = propsOf(node);
-            const v = netVoltage(sol, pinNet.get(node.id + ':a')) - netVoltage(sol, pinNet.get(node.id + ':b'));
-            voltages[node.id] = round6(v);
-            currents[node.id] = round6(v / p.resistance);
-        } else if (t === 'SWITCH') {
-            const p = propsOf(node);
-            const v = netVoltage(sol, pinNet.get(node.id + ':a')) - netVoltage(sol, pinNet.get(node.id + ':b'));
-            voltages[node.id] = round6(v);
-            currents[node.id] = p.closed === 1 ? round6(v / R_SWITCH_CLOSED) : 0;
-        } else if (t === 'LED') {
-            const p = propsOf(node);
-            const v = netVoltage(sol, pinNet.get(node.id + ':a')) - netVoltage(sol, pinNet.get(node.id + ':k'));
-            const on = ledState.get(node.id);
-            const cur = on ? Math.max(0, (v - p.vf) / p.rOn) : 0;
-            voltages[node.id] = round6(v);
-            currents[node.id] = round6(cur);
-            ledResults[node.id] = {on, lit: cur >= 0.001, overcurrent: cur > p.maxCurrent};
+        } else if (node.type === 'FUSE' && !fuses.get(node.id)) {
+            if (Math.abs(vOf('a', 'b') / R_SWITCH_CLOSED) > p.ratedCurrent * (1 + FUSE_EPS)) {
+                fuses.set(node.id, true);
+                changed = true;
+            }
         }
     }
-    return {status: 'ok', voltages, currents, pinVoltages, leds: ledResults};
+    return changed;
 }
 
 /**
  * Solve a validated DC circuit.
  *
  * @param {object} circuit validated DC circuit
- * @returns {{status: string, voltages: object, currents: object, pinVoltages: object, leds: object}}
+ * @returns {object} {status, voltages, currents, powers, pinVoltages, leds, lamps, fuses}
  */
 export function solveCircuit(circuit) {
-    const empty = (status) => ({status, voltages: {}, currents: {}, pinVoltages: {}, leds: {}});
+    const empty = (status) => ({
+        status, voltages: {}, currents: {}, powers: {}, pinVoltages: {}, leds: {}, lamps: {}, fuses: {},
+    });
     const {hasGround, pinNet, netCount} = buildNets(circuit);
     if (!hasGround) {
         return empty('no_ground');
     }
-    const branches = circuit.nodes.filter((n) => n.type === 'VOLTAGE_SOURCE' || n.type === 'AMMETER');
-    const leds = circuit.nodes.filter((n) => n.type === 'LED');
-    const ledState = new Map(leds.map((n) => [n.id, false]));
-    const maxIter = Math.max(20, 2 * leds.length + 4);
+    const branches = circuit.nodes.filter((n) => BRANCH_PINS[n.type]);
+    const leds = new Map(circuit.nodes.filter((n) => n.type === 'LED').map((n) => [n.id, false]));
+    const fuses = new Map(circuit.nodes.filter((n) => n.type === 'FUSE').map((n) => [n.id, false]));
+    const maxIter = Math.max(20, 2 * (leds.size + fuses.size) + 4);
     let sol = null;
     for (let iter = 0; iter < maxIter; iter++) {
-        sol = solveStep(circuit, pinNet, netCount, branches, ledState);
+        sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses);
         if (!sol) {
             return empty('short_circuit');
         }
-        let changed = false;
-        for (const led of leds) {
-            const p = propsOf(led);
-            const vd = netVoltage(sol, pinNet.get(led.id + ':a')) - netVoltage(sol, pinNet.get(led.id + ':k'));
-            const isOn = ledState.get(led.id);
-            if (!isOn && vd > p.vf + LED_EPS) {
-                ledState.set(led.id, true);
-                changed = true;
-            } else if (isOn && (vd - p.vf) / p.rOn < -LED_EPS) {
-                ledState.set(led.id, false);
-                changed = true;
-            }
-        }
-        if (!changed) {
+        if (!updateStates(circuit, pinNet, sol, leds, fuses)) {
             break;
         }
     }
-    return collectResults(circuit, pinNet, netCount, branches, ledState, sol);
+    if (sol.slice(0, netCount).some((v) => Math.abs(v) > OPEN_VOLTAGE)) {
+        return empty('open_circuit');
+    }
+    const branchIdx = new Map(branches.map((n, i) => [n.id, netCount + i]));
+    return collectResults(circuit, {pinNet, sol, branchIdx, leds, fuses});
 }
 
 /**
@@ -497,6 +640,9 @@ export function runCase(testCase) {
         status: res.status,
         voltages: res.voltages,
         currents: res.currents,
+        powers: res.powers,
         leds: res.leds,
+        lamps: res.lamps,
+        fuses: res.fuses,
     };
 }

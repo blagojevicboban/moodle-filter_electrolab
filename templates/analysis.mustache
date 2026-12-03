@@ -24,7 +24,7 @@
         "hasTable": true,
         "message": "",
         "rows": [
-            {"label": "R1", "voltage": "5 V", "current": "5 mA", "state": "", "warn": false}
+            {"label": "R1", "voltage": "5 V", "current": "5 mA", "power": "25 mW", "state": "", "warn": false}
         ]
     }
 }}
@@ -38,6 +38,7 @@
                 <th scope="col">{{#str}} col_component, filter_electrolab {{/str}}</th>
                 <th scope="col">{{#str}} col_voltage, filter_electrolab {{/str}}</th>
                 <th scope="col">{{#str}} col_current, filter_electrolab {{/str}}</th>
+                <th scope="col">{{#str}} col_power, filter_electrolab {{/str}}</th>
                 <th scope="col">{{#str}} col_state, filter_electrolab {{/str}}</th>
             </tr>
         </thead>
@@ -47,6 +48,7 @@
                 <td>{{label}}</td>
                 <td>{{voltage}}</td>
                 <td>{{current}}</td>
+                <td>{{power}}</td>
                 <td>{{state}}</td>
             </tr>
             {{/rows}}

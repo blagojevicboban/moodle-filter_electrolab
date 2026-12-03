@@ -41,14 +41,13 @@
             "canEdit": true,
             "lockable": false,
             "hasLabel": true,
-            "hasVoltage": false,
-            "voltage": 5,
-            "hasResistance": false,
-            "resistance": 1000,
+            "fields": [
+                {"key": "resistance", "label": "Resistance", "min": 0.1, "max": 10000000, "step": 10, "value": 1000}
+            ],
+            "hasPos": false,
+            "posOptions": [],
             "hasClosed": false,
             "closedOptions": [],
-            "hasVf": false,
-            "vf": 2,
             "pins": []
         }
     }
@@ -89,18 +88,20 @@
     <input type="text" class="form-control form-control-sm" data-action="prop-label" value="{{label}}" {{^canEdit}}disabled{{/canEdit}}>
 </label>
 {{/hasLabel}}
-{{#hasVoltage}}
+{{#fields}}
 <label class="electrolab-field">
-    <span>{{#str}} prop_voltage, filter_electrolab {{/str}}</span>
-    <input type="number" step="0.5" min="0" max="100" class="form-control form-control-sm" data-action="prop-voltage" value="{{voltage}}" {{^canEdit}}disabled{{/canEdit}}>
+    <span>{{label}}</span>
+    <input type="number" step="{{step}}" min="{{min}}" max="{{max}}" class="form-control form-control-sm" data-action="prop" data-key="{{key}}" value="{{value}}" {{^canEdit}}disabled{{/canEdit}}>
 </label>
-{{/hasVoltage}}
-{{#hasResistance}}
+{{/fields}}
+{{#hasPos}}
 <label class="electrolab-field">
-    <span>{{#str}} prop_resistance, filter_electrolab {{/str}}</span>
-    <input type="number" step="10" min="0.1" max="10000000" class="form-control form-control-sm" data-action="prop-resistance" value="{{resistance}}" {{^canEdit}}disabled{{/canEdit}}>
+    <span>{{#str}} prop_spdt, filter_electrolab {{/str}}</span>
+    <select class="custom-select custom-select-sm" data-action="prop-pos">
+        {{#posOptions}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/posOptions}}
+    </select>
 </label>
-{{/hasResistance}}
+{{/hasPos}}
 {{#hasClosed}}
 <label class="electrolab-field">
     <span>{{#str}} prop_closed, filter_electrolab {{/str}}</span>
@@ -109,12 +110,6 @@
     </select>
 </label>
 {{/hasClosed}}
-{{#hasVf}}
-<label class="electrolab-field">
-    <span>{{#str}} prop_vf, filter_electrolab {{/str}}</span>
-    <input type="number" step="0.1" min="0.1" max="10" class="form-control form-control-sm" data-action="prop-vf" value="{{vf}}" {{^canEdit}}disabled{{/canEdit}}>
-</label>
-{{/hasVf}}
 {{#pins}}
 <label class="electrolab-field">
     <span>{{text}}</span>
