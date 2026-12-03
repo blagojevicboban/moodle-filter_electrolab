@@ -30,7 +30,7 @@ import {THREE_TYPES, threeProps} from '../engine/three';
 import {formatSI} from './symbols';
 import {t} from './strings';
 
-const NONLINEAR = ['LED', 'DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS'];
+const NONLINEAR = ['LED'];
 const REACTIVE = ['CAPACITOR', 'INDUCTOR', 'TRANSFORMER'];
 const MAX_PHASORS = 4;
 const COLOURS = ['#0072b2', '#d55e00', '#009e73', '#cc79a7'];
@@ -274,6 +274,8 @@ export class AcPanel {
                 message = t('ac_error_' + this.sweep.error);
             } else if (this.point && this.point.status !== 'ok') {
                 message = this.point.error ? t('ac_error_' + this.point.error) : t('ac_status_' + this.point.status);
+            } else if (this.point && this.point.saturated) {
+                message = t('ac_opamp_saturated');
             }
             error.textContent = message;
         }

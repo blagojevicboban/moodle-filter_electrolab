@@ -92,6 +92,19 @@ function drawMosfet(g, pmos) {
 }
 
 /**
+ * Draw an operational amplifier: a triangle with the inverting input (minus) on top and the non-inverting input
+ * (plus) below, pointing to the output.
+ *
+ * @param {Element} g node group
+ * @param {boolean} saturated true when the output sits at a supply rail
+ */
+export function drawOpampSymbol(g, saturated) {
+    el('path', {'d': 'M0,20 H14 M0,60 H14 M70,40 H80', 'class': 'electrolab-dc-stroke'}, g);
+    el('path', {'d': 'M14,4 V76 L70,40 Z', 'class': 'electrolab-body' + (saturated ? ' dc-led-over' : '')}, g);
+    el('path', {'d': 'M19,20 H27 M19,60 H27 M23,56 V64', 'class': 'electrolab-dc-stroke'}, g);
+}
+
+/**
  * Draw the symbol of a semiconductor part.
  *
  * @param {Element} g node group

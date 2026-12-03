@@ -26,7 +26,7 @@ import {sizeOf, pinPositions, GRID} from './geometry';
 import {routeDc, pinDirection, dcNets} from './dcroute';
 import {TYPES, propsOf} from '../engine/dc';
 import {SEMI_TYPES} from '../engine/semi';
-import {drawSemiSymbol, drawReactiveSymbol, formatSI} from './symbols';
+import {drawSemiSymbol, drawReactiveSymbol, drawOpampSymbol, formatSI} from './symbols';
 import {t} from './strings';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -428,6 +428,7 @@ export class Canvas {
             FUSE: 'drawFuse',
             WATTMETER: 'drawWattmeter',
             TRANSFORMER: 'drawTransformer',
+            OPAMP: 'drawOpamp',
             THREE_PHASE_SOURCE: 'drawThreeSource',
             THREE_PHASE_LOAD: 'drawThreeLoad',
         };
@@ -498,6 +499,24 @@ export class Canvas {
         } else {
             this.text(g, cx, h + 12, formatVolts(res.voltages[node.id] || 0) + ' · ' +
                 formatAmps(res.currents[node.id] || 0), 'electrolab-dc-readout');
+        }
+    }
+
+    /**
+     * Draw an op-amp with its output voltage and, at a rail, the saturation state.
+     *
+     * @param {object} c drawing context with g, node, w, h, res, p and stroke
+     */
+    drawOpamp(c) {
+        const {g, node, h, res} = c;
+        const info = res && res.opamps ? res.opamps[node.id] : null;
+        drawOpampSymbol(g, !!(info && info.state !== 'linear'));
+        if (!info) {
+            return;
+        }
+        this.text(g, 40, h + 12, formatVolts(info.vout), 'electrolab-dc-readout');
+        if (info.state !== 'linear') {
+            this.text(g, 40, h + 25, t('opamp_' + info.state), 'electrolab-dc-readout');
         }
     }
 

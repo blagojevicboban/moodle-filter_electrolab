@@ -448,6 +448,116 @@ Object.assign({frequency: 1591.55, out: 'v:r2', phasors: ['v:w1', 'v:r2']}, AC_S
 {frequency: 1000, out: 'v:t1:s', phasors: ['v:w1', 'v:t1', 'v:t1:s', 'i:t1'], fstart: 10, fstop: 100000, perDecade: 40}),
 });
 
+// Operational amplifier and amplifier exercises (phase D).
+const amp = (id, label, x, y, props = {}) => ({id, type: 'OPAMP', label, x, y, props});
+const vsrc = (id, label, x, y, voltage) => ({id, type: 'VOLTAGE_SOURCE', label, x, y, props: {voltage}});
+const res = (id, label, x, y, resistance) => ({id, type: 'RESISTOR', label, x, y, props: {resistance}});
+const cap = (id, label, x, y, capacitance) => ({id, type: 'CAPACITOR', label, x, y, props: {capacitance}});
+const ind = (id, label, x, y, inductance) => ({id, type: 'INDUCTOR', label, x, y, props: {inductance}});
+const gnd = (id, x, y) => ({id, type: 'GROUND', x, y});
+const vmeter = (id, label, x, y) => ({id, type: 'VOLTMETER', label, x, y});
+const gen = (id, label, x, y, props) => ({id, type: 'WAVE_SOURCE', label, x, y, props});
+const MOS_BRIDGE = {vth: 2, k: 0.5, lambda: 0};
+const BJT_CE = {model: 'BC547', is: 7e-15, bf: 300, br: 5, va: 80, temp: 27};
+const AMP_AC = {fstart: 10, fstop: 1000000, perDecade: 20};
+Object.assign(BUILDERS, {
+'opamp_inverting': () => build('opamp_inverting', [
+    vsrc('v1', 'V1', 40, 160, 1), res('r1', 'R1', 180, 80, 1000), res('r2', 'R2', 360, 0, 10000), amp('u1', 'U1', 360, 80),
+    vmeter('vm1', 'Vout', 520, 160), gnd('gnd', 80, 220), gnd('gnd2', 340, 200), gnd('gnd3', 560, 220),
+], ['v1:p>r1:a', 'r1:b>u1:inn', 'r2:a>u1:inn', 'r2:b>u1:out', 'u1:inp>gnd2:gnd', 'v1:n>gnd:gnd', 'u1:out>vm1:p',
+    'vm1:n>gnd3:gnd']),
+'opamp_noninverting': () => build('opamp_noninverting', [
+    vsrc('v1', 'V1', 40, 200, 0.5), res('r1', 'R1', 220, 80, 1000), res('r2', 'R2', 380, 0, 10000), amp('u1', 'U1', 380, 80),
+    vmeter('vm1', 'Vout', 540, 160), gnd('gnd', 80, 260), gnd('gnd2', 200, 140), gnd('gnd3', 580, 220),
+], ['v1:p>u1:inp', 'r1:b>u1:inn', 'r1:a>gnd2:gnd', 'r2:a>u1:inn', 'r2:b>u1:out', 'v1:n>gnd:gnd', 'u1:out>vm1:p',
+    'vm1:n>gnd3:gnd']),
+'opamp_follower': () => build('opamp_follower', [
+    vsrc('v1', 'V1', 40, 180, 6), res('r1', 'R1', 140, 100, 10000), res('r2', 'R2', 220, 200, 10000), amp('u1', 'U1', 380, 80),
+    res('rl', 'RL', 520, 180, 100), vmeter('vm1', 'Vout', 540, 60), vmeter('vm2', 'VA', 240, 20), gnd('gnd', 80, 240),
+    gnd('gnd2', 300, 240), gnd('gnd3', 580, 240), gnd('gnd4', 600, 120),
+], ['v1:p>r1:a', 'r1:b>r2:a', 'r2:b>gnd2:gnd', 'r1:b>u1:inp', 'u1:inn>u1:out', 'u1:out>rl:a', 'rl:b>gnd3:gnd',
+    'u1:out>vm1:p', 'vm1:n>gnd4:gnd', 'v1:n>gnd:gnd', 'r1:b>vm2:p', 'vm2:n>gnd4:gnd']),
+'opamp_summing': () => build('opamp_summing', [
+    vsrc('v1', 'V1', 40, 40, 1), vsrc('v2', 'V2', 40, 180, 0.5), res('r1', 'R1', 180, 60, 10000),
+    res('r2', 'R2', 180, 180, 5000),
+    res('rf', 'Rf', 380, 0, 10000), amp('u1', 'U1', 380, 100), vmeter('vm1', 'Vout', 540, 180), gnd('gnd', 80, 110),
+    gnd('gnd2', 360, 200), gnd('gnd3', 580, 240),
+], ['v1:p>r1:a', 'r1:b>u1:inn', 'v2:p>r2:a', 'r2:b>u1:inn', 'rf:a>u1:inn', 'rf:b>u1:out', 'u1:inp>gnd2:gnd', 'v1:n>gnd:gnd',
+    'v2:n>gnd:gnd', 'u1:out>vm1:p', 'vm1:n>gnd3:gnd']),
+'opamp_difference': () => build('opamp_difference', [
+    vsrc('v1', 'V1', 40, 60, 1), vsrc('v2', 'V2', 40, 200, 3), res('r1', 'R1', 160, 100, 10000), res('r2', 'R2', 340, 0, 10000),
+    res('r3', 'R3', 160, 160, 10000), res('r4', 'R4', 260, 240, 10000), amp('u1', 'U1', 340, 100),
+    vmeter('vm1', 'Vout', 500, 180),
+    gnd('gnd', 80, 120), gnd('gnd2', 80, 260), gnd('gnd3', 360, 300), gnd('gnd4', 540, 240),
+], ['v1:p>r1:a', 'r1:b>u1:inn', 'r2:a>u1:inn', 'r2:b>u1:out', 'v2:p>r3:a', 'r3:b>u1:inp', 'r4:a>u1:inp', 'r4:b>gnd3:gnd',
+    'v1:n>gnd:gnd', 'v2:n>gnd2:gnd', 'u1:out>vm1:p', 'vm1:n>gnd4:gnd']),
+'opamp_comparator': () => build('opamp_comparator', [
+    vsrc('v2', 'Vref', 60, 40, 1), gen('w1', 'G1', 60, 180, {shape: 0, amplitude: 5, frequency: 100}),
+    amp('u1', 'U1', 260, 80), res('rl', 'RL', 400, 180, 10000), gnd('gnd', 100, 110), gnd('gnd2', 440, 240),
+], ['v2:p>u1:inn', 'w1:p>u1:inp', 'v2:n>gnd:gnd', 'w1:n>gnd:gnd', 'u1:out>rl:a', 'rl:b>gnd2:gnd'],
+{tstop: 0.02, dt: 1e-4, method: 'be', ic: 'zero', probes: ['v:w1', 'v:u1']}),
+'opamp_schmitt': () => build('opamp_schmitt', [
+    gen('w1', 'G1', 40, 40, {shape: 0, amplitude: 10, frequency: 100}), amp('u1', 'U1', 300, 80),
+    res('r1', 'R1', 160, 140, 1000), res('r2', 'R2', 300, 240, 1000), gnd('gnd', 80, 110), gnd('gnd2', 140, 200),
+], ['w1:p>u1:inn', 'w1:n>gnd:gnd', 'u1:out>r2:b', 'r2:a>u1:inp', 'r1:b>u1:inp', 'r1:a>gnd2:gnd'],
+{tstop: 0.02, dt: 1e-4, method: 'be', ic: 'zero', probes: ['v:w1', 'v:u1']}),
+'opamp_integrator': () => build('opamp_integrator', [
+    gen('w1', 'G1', 40, 160, {shape: 1, amplitude: 1, frequency: 500}), res('r1', 'R1', 180, 80, 10000),
+    cap('c1', 'C1', 360, 0, 1e-8), amp('u1', 'U1', 360, 80), gnd('gnd', 80, 220), gnd('gnd2', 340, 200),
+], ['w1:p>r1:a', 'r1:b>u1:inn', 'c1:a>u1:inn', 'c1:b>u1:out', 'u1:inp>gnd2:gnd', 'w1:n>gnd:gnd'],
+{tstop: 0.006, dt: 1e-5, method: 'be', ic: 'zero', probes: ['v:w1', 'v:u1']}),
+'opamp_differentiator': () => build('opamp_differentiator', [
+    gen('w1', 'G1', 40, 160, {shape: 2, amplitude: 1, frequency: 100, phase: 90}), cap('c1', 'C1', 180, 80, 1e-7),
+    res('r1', 'R1', 360, 0, 100000), amp('u1', 'U1', 360, 80), gnd('gnd', 80, 220), gnd('gnd2', 340, 200),
+], ['w1:p>c1:a', 'c1:b>u1:inn', 'r1:a>u1:inn', 'r1:b>u1:out', 'u1:inp>gnd2:gnd', 'w1:n>gnd:gnd'],
+{tstop: 0.02, dt: 2e-5, method: 'be', ic: 'zero', probes: ['v:w1', 'v:u1']}),
+'opamp_active_lowpass': () => build('opamp_active_lowpass', [
+    gen('w1', 'G1', 40, 220, {shape: 0, amplitude: 1, frequency: 1000}), res('r1', 'R1', 180, 140, 10000),
+    res('r2', 'R2', 360, 80, 10000), cap('c1', 'C1', 360, 0, 1.59e-8), amp('u1', 'U1', 360, 140), gnd('gnd', 80, 280),
+    gnd('gnd2', 340, 260),
+], ['w1:p>r1:a', 'r1:b>u1:inn', 'r2:a>u1:inn', 'r2:b>u1:out', 'c1:a>u1:inn', 'c1:b>u1:out', 'u1:inp>gnd2:gnd',
+    'w1:n>gnd:gnd'],
+{tstop: 0.004, dt: 4e-6, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:u1']},
+Object.assign({frequency: 1000, out: 'v:u1', phasors: ['v:w1', 'v:u1']}, AMP_AC)),
+'ce_amplifier': () => build('ce_amplifier', [
+    vsrc('vcc', 'Vcc', 40, 140, 12), res('r1', 'R1', 160, 20, 47000), res('rc', 'Rc', 380, 20, 2200),
+    res('r2', 'R2', 160, 220, 10000),
+    {id: 'q1', type: 'NPN', label: 'Q1', x: 320, y: 140, props: Object.assign({}, BJT_CE)},
+    res('re', 'Re', 360, 280, 470), cap('ce', 'Ce', 300, 360, 1e-4), cap('ci', 'Ci', 120, 120, 1e-5),
+    cap('co', 'Co', 480, 120, 1e-5),
+    res('rl', 'RL', 600, 160, 10000), gen('vs', 'Vs', 40, 300, {shape: 0, amplitude: 0.01, frequency: 1000}),
+    gnd('gnd', 80, 200), gnd('gnd2', 240, 280), gnd('gnd3', 420, 420), gnd('gnd4', 640, 240), gnd('gnd5', 80, 360),
+], ['vcc:p>r1:a', 'vcc:p>rc:a', 'r1:b>q1:b', 'r1:b>r2:a', 'r2:b>gnd2:gnd', 'rc:b>q1:c', 'q1:e>re:a', 're:b>gnd3:gnd',
+    'q1:e>ce:a', 'ce:b>gnd3:gnd', 'vcc:n>gnd:gnd', 'vs:p>ci:a', 'ci:b>q1:b', 'vs:n>gnd5:gnd', 'q1:c>co:a', 'co:b>rl:a',
+    'rl:b>gnd4:gnd'],
+{tstop: 0.004, dt: 5e-6, method: 'be', ic: 'dc', probes: ['v:vs', 'v:rl']},
+Object.assign({frequency: 1000, out: 'v:rl', phasors: ['v:vs', 'v:rl']}, AMP_AC)),
+'cs_amplifier': () => build('cs_amplifier', [
+    vsrc('vdd', 'Vdd', 40, 140, 12), vsrc('vg', 'Vg', 40, 260, 3), res('rd', 'Rd', 300, 40, 1000),
+    res('rg', 'Rg', 160, 200, 100000),
+    {id: 'm1', type: 'NMOS', label: 'M1', x: 320, y: 140, props: {vth: 2, k: 0.01, lambda: 0.01}},
+    cap('ci', 'Ci', 160, 300, 1e-5), gen('vs', 'Vs', 40, 340, {shape: 0, amplitude: 0.05, frequency: 1000}),
+    gnd('gnd', 80, 200), gnd('gnd2', 80, 320), gnd('gnd3', 340, 240), gnd('gnd4', 80, 400),
+], ['vdd:p>rd:a', 'rd:b>m1:d', 'm1:s>gnd3:gnd', 'vg:p>rg:a', 'rg:b>m1:g', 'vs:p>ci:a', 'ci:b>m1:g', 'vs:n>gnd4:gnd',
+    'vg:n>gnd2:gnd', 'vdd:n>gnd:gnd'],
+{tstop: 0.004, dt: 5e-6, method: 'be', ic: 'dc', probes: ['v:vs', 'n:m1:d']},
+Object.assign({frequency: 1000, out: 'n:m1:d', phasors: ['v:vs', 'n:m1:d']}, AMP_AC)),
+'h_bridge': () => build('h_bridge', [
+    vsrc('vcc', 'Vcc', 40, 140, 12),
+    {id: 'mp1', type: 'PMOS', label: 'P1', x: 220, y: 40, props: Object.assign({}, MOS_BRIDGE)},
+    {id: 'mn1', type: 'NMOS', label: 'N1', x: 220, y: 200, props: Object.assign({}, MOS_BRIDGE)},
+    {id: 'mp2', type: 'PMOS', label: 'P2', x: 480, y: 40, props: Object.assign({}, MOS_BRIDGE)},
+    {id: 'mn2', type: 'NMOS', label: 'N2', x: 480, y: 200, props: Object.assign({}, MOS_BRIDGE)},
+    res('r1', 'Rm', 320, 140, 10), ind('l1', 'Lm', 400, 140, 0.01),
+    gen('ga', 'GA', 40, 280, {shape: 3, amplitude: 12, frequency: 100, duty: 0.5}),
+    gen('gb', 'GB', 340, 300, {shape: 3, amplitude: 12, frequency: 100, duty: 0.5, phase: 180}),
+    gnd('gnd', 80, 200), gnd('gnd2', 80, 340), gnd('gnd3', 360, 360), gnd('gnd4', 380, 260),
+], ['vcc:p>mp1:s', 'vcc:p>mp2:s', 'mp1:d>mn1:d', 'mp2:d>mn2:d', 'mp1:d>r1:a', 'r1:b>l1:a', 'l1:b>mp2:d', 'mn1:s>gnd4:gnd',
+    'mn2:s>gnd4:gnd', 'ga:p>mp1:g', 'ga:p>mn1:g', 'gb:p>mp2:g', 'gb:p>mn2:g', 'ga:n>gnd2:gnd', 'gb:n>gnd3:gnd',
+    'vcc:n>gnd:gnd'],
+{tstop: 0.03, dt: 5e-5, method: 'be', ic: 'zero', probes: ['i:l1', 'v:r1']}),
+});
+
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
 export const PRESETS = [
     {id: 'ohms_law', group: 'dc'},
@@ -491,6 +601,19 @@ export const PRESETS = [
     {id: 'ac_coil_pf', group: 'ac'},
     {id: 'ac_pf_correction', group: 'ac'},
     {id: 'ac_transformer', group: 'ac'},
+    {id: 'opamp_inverting', group: 'amp'},
+    {id: 'opamp_noninverting', group: 'amp'},
+    {id: 'opamp_follower', group: 'amp'},
+    {id: 'opamp_summing', group: 'amp'},
+    {id: 'opamp_difference', group: 'amp'},
+    {id: 'opamp_comparator', group: 'amp'},
+    {id: 'opamp_schmitt', group: 'amp'},
+    {id: 'opamp_integrator', group: 'amp'},
+    {id: 'opamp_differentiator', group: 'amp'},
+    {id: 'opamp_active_lowpass', group: 'amp'},
+    {id: 'ce_amplifier', group: 'amp'},
+    {id: 'cs_amplifier', group: 'amp'},
+    {id: 'h_bridge', group: 'amp'},
     {id: 'three_star_balanced', group: 'three'},
     {id: 'three_delta_load', group: 'three'},
     {id: 'three_unbalanced', group: 'three'},

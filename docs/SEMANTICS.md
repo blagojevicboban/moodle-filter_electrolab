@@ -216,3 +216,39 @@ Golden corpus: 13 three-phase cases in `golden-ac` (11 valid, 2 invalid inputs: 
 sequence, unbalanced load with and without neutral, two wattmeters, a sweep), one in `golden-tran`; closed forms in
 `tests/golden/ac.test.mjs` and `tran.test.mjs` ($U_L = \sqrt{3} U_{ph}$, $I_L = \sqrt{3} I_{ph}$ in delta, $P = \sqrt{3} U I \cos\varphi$,
 $W_1 + W_2 = P$).
+
+## 11. Operational amplifier and small-signal AC (phase D)
+
+`OPAMP` (`engine/opamp.js`, mirrored by `opamp_model.php`) has pins `inp` (non-inverting), `inn` (inverting) and `out`; the output is
+an ideal voltage source to ground, so the supply pins are not drawn. Properties: `gain` open-loop DC gain (default 1e5),
+`gbw` gain-bandwidth product in Hz (1e6), `vpos` and `vneg` output rails (12 and -12 V, `vneg < vpos` or `bad_prop`), `ideal`
+(0 or 1). An ideal op-amp has gain 1e9 and no pole and still saturates at the rails. The output has no current limit and no output
+resistance; the input draws no current.
+
+States: 0 linear (`vout = A * vd`, `vd = v(inp) - v(inn)`), 1 saturated high (`vout = vpos`), -1 saturated low (`vout = vneg`),
+reported in `opamps[ID] = {state: linear | sat_high | sat_low, vd, vout}`. The state is part of the Newton iteration (`updateStates`):
+a linear state whose output leaves the rails becomes saturated by the sign of the output; a saturated state whose differential
+voltage has the opposite sign returns to linear. Positive feedback (Schmitt trigger) has an unstable linear solution: it is detected
+with a unit right-hand side in the op-amp row (the linear state is stable only when the output response is positive) and the output
+then goes to the rail given by the sign of `vd`. A saturated state that is inconsistent goes to linear (0) and, if that is unstable, to
+the opposite rail. The state is kept between transient steps, which gives the hysteresis of a Schmitt trigger. The solution
+is reported as `no_convergence` if the iteration cycles.
+
+Transient: the single pole is a lag on the output, `(vprev + k * A * vd) / (1 + k)` with `k = dt * 2 * pi * gbw / gain`; the
+first point (the initial condition) has no lag. With `ic: dc` the integration starts from the DC states of the parts. The first
+transient point uses `VNTOL_INIT = 1e-5` instead of `VNTOL` because the capacitor companion conductance at t = 0 is huge and the
+junction voltages carry noise of about 1e-6. The saturated state ignores the lag (it behaves as an ideal slew).
+
+AC (small signal): the op-amp is a complex voltage-controlled voltage source, `vout = A / (1 + j f / fp) * vd` with `fp = gbw / gain`.
+For circuits with diodes, bipolar and MOS transistors the AC analysis first finds the operating point (`biasPoint`: the DC solution
+with all wave amplitudes set to 0) and linearises every nonlinear part there: diode and Zener conductance, BJT `gm`, `gpi`, `go`,
+MOSFET `gm`, `gds`. A saturated op-amp in the operating point is reported as `saturated` (the AC panel shows a message), the LED has
+no small-signal model and still gives `nonlinear_ac`. The output power of an op-amp (`vout * iout`) is shown like the power of a
+voltage source.
+
+Verifier: metric `opamp_state` (value `linear`, `sat_high` or `sat_low`) for a fixed OPAMP part, besides `v`, `i` and `p`.
+
+Golden corpus: 13 DC cases and 3 invalid inputs in `golden-semi`, 4 cases in `golden-tran` (integrator, Schmitt trigger, slew-limited
+follower, ideal follower) and 8 in `golden-ac` (inverting and non-inverting sweeps, open-loop corner, common emitter with and without
+the emitter capacitor, diode dynamic resistance, MOSFET common source); closed forms in `tests/golden/opamp.test.mjs`
+(inverting and non-inverting gain, finite-gain formula, saturation, Schmitt thresholds, integrator slope).

@@ -52,7 +52,8 @@ export function validateOptions(opts) {
  *
  * @param {object} circuit validated circuit
  * @param {string} ic zero, dc (operating point at t = 0) or explicit (properties v0 and i0)
- * @returns {{cap: Map, ind: Map, status: string}}
+ * @returns {{cap: Map, ind: Map, status: string, start: object|null}} start holds the LED, fuse, op-amp and junction
+ *     states of the operating point, which the first time point starts from (a stiff first step does not find them)
  */
 function initialStates(circuit, ic) {
     const cap = new Map();
@@ -65,7 +66,7 @@ function initialStates(circuit, ic) {
         if (r.status !== 'ok') {
             return {cap, ind, status: r.status};
         }
-        dc = {setup, sol: r.sol};
+        dc = {setup, sol: r.sol, states};
     }
     for (const node of circuit.nodes) {
         const p = propsOf(node);
@@ -81,7 +82,7 @@ function initialStates(circuit, ic) {
             ind.set(node.id, {v: 0, i: dc ? dc.sol[dc.setup.branchIdx.get(node.id)] : explicit});
         }
     }
-    return {cap, ind, status: 'ok'};
+    return {cap, ind, status: 'ok', start: dc ? dc.states : null};
 }
 
 /**
@@ -90,9 +91,15 @@ function initialStates(circuit, ic) {
  * @param {object} tran transient context (updated in place)
  * @param {object} res collected results of the step
  * @param {object} circuit circuit
+ * @param {Map<string, number>} pinNet net index by pin key
+ * @param {number[]} sol solution vector of the step
  */
-function advance(tran, res, circuit) {
+function advance(tran, res, circuit, pinNet, sol) {
     for (const node of circuit.nodes) {
+        if (node.type === 'OPAMP') {
+            const net = pinNet.get(node.id + ':out');
+            tran.op.set(node.id, net === 0 ? 0 : sol[net - 1]);
+        }
         if (node.type === 'CAPACITOR') {
             tran.cap.set(node.id, {v: res.voltages[node.id], i: res.currents[node.id]});
         } else if (node.type === 'INDUCTOR') {
@@ -124,8 +131,10 @@ export function runTransient(input, opts) {
         return empty(init.status);
     }
     const steps = Math.round(opts.tstop / opts.dt);
-    const tran = {t: 0, ts: 0, dt: opts.dt * START_FRACTION, trap: false, cap: init.cap, ind: init.ind};
-    const states = {...newStates(circuit), tran};
+    const tran = {t: 0, ts: 0, dt: opts.dt * START_FRACTION, trap: false, cap: init.cap, ind: init.ind, op: new Map(), init: true};
+    const states = {...newStates(circuit), ...(init.start ? {
+        leds: init.start.leds, fuses: init.start.fuses, nl: init.start.nl, ops: init.start.ops,
+    } : {}), tran};
     const out = {...empty('ok'), dt: opts.dt, method: opts.method || 'be'};
     setup.pinNet.forEach((net, key) => {
         out.netOfPin[key] = net;
@@ -145,6 +154,7 @@ export function runTransient(input, opts) {
         tran.t = n * opts.dt;
         tran.ts = Math.max(0, (n - 1) * opts.dt);
         if (n > 0) {
+            tran.init = false;
             tran.dt = opts.dt;
             tran.trap = out.method === 'trap';
         }
@@ -163,7 +173,7 @@ export function runTransient(input, opts) {
             out.currents[id].push(res.currents[id]);
             out.powers[id].push(res.powers[id] === undefined ? 0 : res.powers[id]);
         });
-        advance(tran, res, circuit);
+        advance(tran, res, circuit, setup.pinNet, r.sol);
         out.final = res;
     }
     return out;

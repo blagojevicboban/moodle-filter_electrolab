@@ -155,6 +155,46 @@ invalid('invalid-sweep-order', 'A sweep must go up in frequency', rcLow, {type: 
 invalid('invalid-transformer-ratio', 'A turns ratio of 1000 is rejected', circuit('Bad', [T('t1', {ratio: 1000}), GND()], []),
     {frequency: 50}, 'bad_prop');
 
+
+// Operational amplifier and small-signal transistor stages (phase D).
+const VDC = (id, voltage) => ({id, type: 'VOLTAGE_SOURCE', label: id.toUpperCase(), props: {voltage}});
+const OA = (id, props = {}) => ({id, type: 'OPAMP', label: id.toUpperCase(), props});
+const Q = (id, type, props = {}) => ({id, type, label: id.toUpperCase(), props});
+const invAmp = (props = {}) => circuit('Inv', [V('v1', 0.1), R('r1', 1000), R('r2', 10000), OA('u1', props), GND()],
+    ['v1:p>r1:a', 'r1:b>u1:inn', 'r2:a>u1:inn', 'r2:b>u1:out', 'u1:inp>gnd:gnd', 'v1:n>gnd:gnd']);
+ac('opamp-inverting-ac', 'Inverting amplifier at 1 kHz: gain 10 and a phase of 180 degrees', invAmp(), {frequency: 1000});
+ac('opamp-open-loop-corner', 'An op-amp with a gain of 100000 and a gain-bandwidth product of 1 MHz has its corner at 10 Hz',
+    circuit('Open', [V('v1', 0.0001), OA('u1'), R('r1', 10000), GND()],
+        ['v1:p>u1:inp', 'u1:inn>gnd:gnd', 'u1:out>r1:a', 'r1:b>gnd:gnd', 'v1:n>gnd:gnd']), {frequency: 10});
+sweep('opamp-noninverting-sweep', 'Non-inverting amplifier with gain 11 and a 1 MHz gain-bandwidth product: -3 dB near 90 kHz',
+    circuit('Non', [V('v1', 0.1), R('r1', 1000), R('r2', 10000), OA('u1'), GND()],
+        ['v1:p>u1:inp', 'r1:a>u1:inn', 'r1:b>gnd:gnd', 'r2:a>u1:inn', 'r2:b>u1:out', 'v1:n>gnd:gnd']),
+    {fstart: 100, fstop: 1e7, perDecade: 20, out: 'v:u1', at: [1000, 90000, 1e6]});
+sweep('opamp-inverting-sweep', 'Inverting amplifier with gain 10: -3 dB near 100 kHz and a phase turning from 180 degrees',
+    invAmp(), {fstart: 100, fstop: 1e7, perDecade: 20, out: 'v:u1', at: [1000, 100000, 1e6]});
+const ce = (extra = []) => circuit('CE', [VDC('vcc', 12), R('r1', 47000), R('r2', 10000), R('rc', 2200), R('re', 470),
+    C('ce', 1e-4), C('ci', 1e-5), C('co', 1e-5), R('rl', 10000), V('vs', 0.01), Q('q1', 'NPN'), GND(), ...extra],
+    ['vcc:p>r1:a', 'vcc:p>rc:a', 'r1:b>r2:a', 'r1:b>q1:b', 'r2:b>gnd:gnd', 'rc:b>q1:c', 'q1:e>re:a', 're:b>gnd:gnd',
+        'q1:e>ce:a', 'ce:b>gnd:gnd', 'vcc:n>gnd:gnd', 'vs:p>ci:a', 'ci:b>q1:b', 'vs:n>gnd:gnd', 'q1:c>co:a', 'co:b>rl:a',
+        'rl:b>gnd:gnd']);
+ac('ce-amplifier', 'Common-emitter stage with a bypassed emitter resistor at 1 kHz: voltage gain of about 175, inverted', ce(), {frequency: 1000});
+sweep('ce-amplifier-sweep', 'Frequency response of the same stage: the coupling and bypass capacitors set the low corner', ce(),
+    {fstart: 10, fstop: 1e6, perDecade: 10, out: 'v:rl', at: [20, 100, 1000, 100000]});
+ac('ce-unbypassed', 'Without the bypass capacitor the emitter resistor lowers the gain to about RC||RL over RE',
+    circuit('CE2', [VDC('vcc', 12), R('r1', 47000), R('r2', 10000), R('rc', 2200), R('re', 470),
+        C('ci', 1e-5), C('co', 1e-5), R('rl', 10000), V('vs', 0.01), Q('q1', 'NPN'), GND()],
+    ['vcc:p>r1:a', 'vcc:p>rc:a', 'r1:b>r2:a', 'r1:b>q1:b', 'r2:b>gnd:gnd', 'rc:b>q1:c', 'q1:e>re:a', 're:b>gnd:gnd',
+        'vcc:n>gnd:gnd', 'vs:p>ci:a', 'ci:b>q1:b', 'vs:n>gnd:gnd', 'q1:c>co:a', 'co:b>rl:a', 'rl:b>gnd:gnd']), {frequency: 1000});
+ac('diode-dynamic-resistance', 'A forward biased diode acts as its dynamic resistance for a small signal on top of the bias',
+    circuit('Rd', [VDC('vb', 5), V('vs', 0.01), R('r1', 330), R('r2', 330), Q('d1', 'DIODE'), GND()],
+        ['vb:p>r1:a', 'r1:b>d1:a', 'd1:k>gnd:gnd', 'vb:n>gnd:gnd', 'vs:p>r2:a', 'r2:b>d1:a', 'vs:n>gnd:gnd']), {frequency: 1000});
+ac('mosfet-common-source', 'Common-source amplifier with an NMOS in saturation: gain about -gm RD',
+    circuit('CS', [VDC('vdd', 12), VDC('vg', 3), V('vs', 0.05), R('rd', 1000), Q('m1', 'NMOS', {vth: 2, k: 0.01, lambda: 0.01}),
+        C('ci', 1e-5), R('rg', 100000), GND()],
+    ['vdd:p>rd:a', 'rd:b>m1:d', 'm1:s>gnd:gnd', 'vg:p>rg:a', 'rg:b>m1:g', 'vs:p>ci:a', 'ci:b>m1:g', 'vs:n>gnd:gnd', 'vg:n>gnd:gnd',
+        'vdd:n>gnd:gnd']), {frequency: 1000});
+
+
 fs.mkdirSync(OUT, {recursive: true});
 for (const old of fs.readdirSync(OUT).filter((f) => f.endsWith('.json'))) {
     fs.unlinkSync(OUT + '/' + old);

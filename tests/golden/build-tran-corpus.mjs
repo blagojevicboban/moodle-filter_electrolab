@@ -144,6 +144,33 @@ tran('three-phase-star', 'A 400 V three-phase source on a balanced 100 Ohm star 
     ['s:a>l:a', 's:b>l:b', 's:c>l:c', 's:n>gnd:gnd']),
     {tstop: 0.04, dt: 1e-4, method: 'trap', ic: 'zero', at: [0.005, 0.01, 0.02, 0.04]});
 
+
+// Operational amplifier (phase D).
+const oa = (id, props = {}) => ({id, type: 'OPAMP', label: id.toUpperCase(), props});
+tran('opamp-integrator', 'Integrator with 10k and 100 nF fed with 1 V: the output ramps down by 1000 V/s until it reaches the rail',
+    circuit('Integrator', [{id: 'v1', type: 'VOLTAGE_SOURCE', label: 'V1', props: {voltage: 1}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', props: {resistance: 10000}},
+        {id: 'c1', type: 'CAPACITOR', label: 'C1', props: {capacitance: 1e-7}}, oa('u1'), GND()],
+    ['v1:p>r1:a', 'r1:b>u1:inn', 'c1:a>u1:inn', 'c1:b>u1:out', 'u1:inp>gnd:gnd', 'v1:n>gnd:gnd']),
+    {tstop: 0.02, dt: 1e-5, method: 'be', ic: 'zero', at: [0.002, 0.005, 0.01, 0.015, 0.02]});
+tran('opamp-schmitt', 'Inverting Schmitt trigger with thresholds of plus and minus 6 V on a 10 V sine: the output flips at the thresholds',
+    circuit('Schmitt', [{id: 'v1', type: 'WAVE_SOURCE', label: 'V1', props: {shape: 0, amplitude: 10, frequency: 100}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', props: {resistance: 1000}},
+        {id: 'r2', type: 'RESISTOR', label: 'R2', props: {resistance: 1000}}, oa('u1'), GND()],
+    ['v1:p>u1:inn', 'v1:n>gnd:gnd', 'u1:out>r2:a', 'r2:b>u1:inp', 'u1:inp>r1:a', 'r1:b>gnd:gnd']),
+    {tstop: 0.02, dt: 1e-4, method: 'be', ic: 'zero', at: [0.0005, 0.002, 0.004, 0.0065, 0.009, 0.0125, 0.0175]});
+tran('opamp-follower-slew', 'A follower with a gain-bandwidth product of 10 kHz follows a step with a time constant of 15.9 us',
+    circuit('Follower', [{id: 'v1', type: 'WAVE_SOURCE', label: 'V1', props: {shape: 3, amplitude: 1, frequency: 1000, duty: 0.5, phase: -180}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', props: {resistance: 1000}}, oa('u1', {gbw: 10000}), GND()],
+    ['v1:p>u1:inp', 'v1:n>gnd:gnd', 'u1:inn>u1:out', 'u1:out>r1:a', 'r1:b>gnd:gnd']),
+    {tstop: 0.0012, dt: 2e-6, method: 'be', ic: 'zero', at: [0.0005, 0.000516, 0.00053, 0.00055, 0.0008]});
+tran('opamp-ideal-follower', 'An ideal op-amp follows the same step without delay',
+    circuit('Follower', [{id: 'v1', type: 'WAVE_SOURCE', label: 'V1', props: {shape: 3, amplitude: 1, frequency: 1000, duty: 0.5, phase: -180}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', props: {resistance: 1000}}, oa('u1', {ideal: 1}), GND()],
+    ['v1:p>u1:inp', 'v1:n>gnd:gnd', 'u1:inn>u1:out', 'u1:out>r1:a', 'r1:b>gnd:gnd']),
+    {tstop: 0.0012, dt: 2e-6, method: 'be', ic: 'zero', at: [0.0005, 0.000516, 0.00055, 0.0008]});
+
+
 fs.mkdirSync(OUT, {recursive: true});
 for (const old of fs.readdirSync(OUT).filter((f) => f.endsWith('.json'))) {
     fs.unlinkSync(OUT + '/' + old);

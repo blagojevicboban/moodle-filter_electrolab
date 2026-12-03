@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0 (2026-12-03)
+
+- Phase D, op-amps and amplifiers: an operational amplifier (open-loop gain, gain-bandwidth product, supply rails with saturation, ideal
+  mode) in DC, in transients (single pole, Schmitt trigger hysteresis, integrator) and in AC.
+- AC analysis of circuits with diodes, Zener diodes, bipolar and MOS transistors: the operating point is found first and the parts are
+  linearised there (small-signal model), so common-emitter and common-source stages have a gain, a phase and a Bode plot. The LED
+  has no small-signal model.
+- Thirteen new exercises: inverting, non-inverting, follower, summing, difference, comparator, Schmitt trigger, integrator,
+  differentiator and active low-pass op-amp circuits, common-emitter and common-source amplifiers and an H-bridge (59 in all).
+- Question type: metric opamp_state and the builder measure for an op-amp (see qtype_electrolab).
+- Golden corpus extended (DC, transient, AC) and analytic tests of the gain formulas, saturation, Schmitt thresholds and integrator
+  slope (docs/SEMANTICS.md section 11).
+
 ## 0.6.0 (2026-12-03)
 
 - Phase T, three-phase systems: a three-phase source (line voltage RMS, frequency, phase sequence, star or delta) and a

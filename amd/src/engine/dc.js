@@ -26,6 +26,10 @@ import {
     steplim,
 } from './semi';
 import {
+    OPAMP_TYPES, OPAMP_PINS, OPAMP_DEFAULTS, OPAMP_RANGES, OPAMP_SWITCHES, opampGain, opampLagFactor, opampNextState,
+    opampRailsOk,
+} from './opamp';
+import {
     THREE_TYPES, THREE_PINS, THREE_DEFAULTS, THREE_RANGES, THREE_SWITCHES, expandThree,
 } from './three';
 
@@ -41,13 +45,16 @@ const OPEN_VOLTAGE = 1e6;
 const OHM_OPEN = 1e9;
 const MAX_NEWTON = 100;
 const VNTOL = 1e-9;
+// The first point of a transient run holds the capacitors with a very large conductance; the solve is then so
+// ill-conditioned that the junction voltages carry noise of about a microvolt, so they get a looser tolerance there.
+const VNTOL_INIT = 1e-5;
 const RELTOL = 1e-9;
 const FORWARD_CURRENT = 1e-5;
 
 export const TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'GROUND', 'RESISTOR', 'POTENTIOMETER', 'SWITCH', 'SWITCH_SPDT', 'LAMP',
     'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', 'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE',
-    'SWITCH_TIMED', 'TRANSFORMER', ...SEMI_TYPES, ...THREE_TYPES,
+    'SWITCH_TIMED', 'TRANSFORMER', ...OPAMP_TYPES, ...SEMI_TYPES, ...THREE_TYPES,
 ];
 
 // Parts that carry a measured or source current through a branch row of the MNA matrix.
@@ -57,12 +64,13 @@ const BRANCH_PINS = {
     WATTMETER: ['ip', 'in'],
     WAVE_SOURCE: ['p', 'n'],
     INDUCTOR: ['a', 'b'],
+    OPAMP: ['out', null],
 };
 
 // Parts whose power is the product of their voltage and current readings.
 const POWER_TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'RESISTOR', 'SWITCH', 'SWITCH_SPDT', 'LAMP', 'FUSE', 'LED', 'WATTMETER',
-    'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE', 'SWITCH_TIMED',
+    'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE', 'SWITCH_TIMED', 'OPAMP',
 ];
 
 const PINS = {
@@ -85,6 +93,7 @@ const PINS = {
     WAVE_SOURCE: ['p', 'n'],
     SWITCH_TIMED: ['a', 'b'],
     TRANSFORMER: ['p1', 'p2', 's1', 's2'],
+    ...OPAMP_PINS,
     ...SEMI_PINS,
     ...THREE_PINS,
 };
@@ -114,6 +123,7 @@ const DEFAULT_PROPS = {
     WAVE_SOURCE: {shape: 0, amplitude: 5, offset: 0, frequency: 1000, duty: 0.5, phase: 0},
     SWITCH_TIMED: {closed: 0, t1: 0.001, t2: -1},
     TRANSFORMER: {l1: 0.1, ratio: 1, k: 0.99, ideal: 0},
+    ...OPAMP_DEFAULTS,
     ...SEMI_DEFAULTS,
     ...THREE_DEFAULTS,
 };
@@ -134,6 +144,7 @@ const RANGES = {
     },
     SWITCH_TIMED: {t1: [-1, 1e6], t2: [-1, 1e6]},
     TRANSFORMER: {l1: [1e-9, 100], ratio: [0.01, 100], k: [0.01, 0.9999]},
+    ...OPAMP_RANGES,
     ...SEMI_RANGES,
     ...THREE_RANGES,
 };
@@ -189,7 +200,10 @@ function checkProps(node) {
     if (node.type === 'WAVE_SOURCE' && !Number.isInteger(p.shape)) {
         return 'bad_prop';
     }
-    const flags = (THREE_SWITCHES[node.type] || []).concat(sw ? [sw] : []);
+    const flags = (THREE_SWITCHES[node.type] || OPAMP_SWITCHES[node.type] || []).concat(sw ? [sw] : []);
+    if (node.type === 'OPAMP' && !opampRailsOk(p)) {
+        return 'bad_prop';
+    }
     return flags.some((key) => p[key] !== 0 && p[key] !== 1) ? 'bad_prop' : null;
 }
 
@@ -640,11 +654,14 @@ function stampNode(ctx, node) {
  * @param {{p: number, n: number}|null} probe nets to inject a 1 A test current into (all sources zeroed), or null
  * @param {Map<string, number[]>|null} nl junction voltages of the nonlinear parts, or null when there are none
  * @param {number} shunt extra conductance from every net to ground (Gmin stepping)
- * @param {object|null} tran transient context {t, ts, dt, trap, cap, ind} or null for a DC solution
+ * @param {object|null} tran transient context {t, ts, dt, trap, cap, ind, op, init} or null for a DC solution
+ * @param {Map<string, number>|null} ops state of each op-amp: 0 linear, 1 saturated high, -1 saturated low
+ * @param {number} unit when not negative: solve for a unit right-hand side in this row only (response of the circuit to a
+ *     small voltage added to that op-amp's controlled source), used to test the stability of a linear op-amp
  * @returns {number[]|null} solution vector [V1..VN, Ib0..IbM-1] or null
  */
 function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = null, nl = null, shunt = 0,
-        tran = null) {
+        tran = null, ops = null, unit = -1) {
     const size = netCount + branches.length;
     const a = Array.from({length: size}, () => new Array(size).fill(0));
     const b = new Array(size).fill(0);
@@ -657,6 +674,10 @@ function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = nul
     }
     branches.forEach((node, idx) => {
         const row = netCount + idx;
+        if (node.type === 'OPAMP') {
+            stampOpamp(ctx, node, row, ops ? ops.get(node.id) : 0, probe !== null);
+            return;
+        }
         const [pinP, pinN] = BRANCH_PINS[node.type];
         const np = pinNet.get(node.id + ':' + pinP);
         const nn = pinNet.get(node.id + ':' + pinN);
@@ -673,7 +694,49 @@ function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = nul
     if (probe) {
         stampCurrent(b, probe.p, probe.n, 1);
     }
+    if (unit >= 0) {
+        b.fill(0);
+        b[unit] = 1;
+    }
     return solveLinear(a, b);
+}
+
+/**
+ * Stamp the output branch of an op-amp: the output current is the branch unknown and the row is the controlled source
+ * equation (linear region, with a backward-Euler lag in a transient step) or a fixed rail voltage.
+ *
+ * @param {object} ctx solver context {a, b, pinNet, tran}
+ * @param {object} node OPAMP node
+ * @param {number} row index of its branch row
+ * @param {number} state 0 linear, 1 saturated high, -1 saturated low
+ * @param {boolean} zeroed true when all sources are zeroed (ohmmeter probe)
+ */
+function stampOpamp(ctx, node, row, state, zeroed) {
+    const {a, b, pinNet} = ctx;
+    const p = propsOf(node);
+    const [inp, inn, out] = ['inp', 'inn', 'out'].map((pin) => pinNet.get(node.id + ':' + pin));
+    if (out > 0) {
+        a[out - 1][row] += 1;
+        a[row][out - 1] += 1;
+    }
+    if (state !== 0) {
+        const rail = state > 0 ? p.vpos : p.vneg;
+        b[row] = zeroed ? 0 : rail;
+        return;
+    }
+    const gain = opampGain(p);
+    const k = opampLagFactor(p, ctx.tran);
+    if (out > 0) {
+        a[row][out - 1] = 1 + k;
+    }
+    const slope = k === 0 ? gain : k * gain;
+    if (inp > 0) {
+        a[row][inp - 1] -= slope;
+    }
+    if (inn > 0) {
+        a[row][inn - 1] += slope;
+    }
+    b[row] = k === 0 ? 0 : ctx.tran.op.get(node.id);
 }
 
 /**
@@ -700,7 +763,7 @@ function sourceVoltage(node, tran) {
  */
 function measureResistance(circuit, ctx, node) {
     const probe = {p: ctx.pinNet.get(node.id + ':p'), n: ctx.pinNet.get(node.id + ':n')};
-    const sol = solveStep(circuit, ctx.pinNet, ctx.netCount, ctx.branches, ctx.leds, ctx.fuses, probe);
+    const sol = solveStep(circuit, ctx.pinNet, ctx.netCount, ctx.branches, ctx.leds, ctx.fuses, probe, null, 0, null, ctx.ops);
     if (!sol) {
         return 0;
     }
@@ -856,6 +919,8 @@ function readPart(ctx, node) {
             return {v: round6(vOf('p', 'n')), i: round6(sol[branchIdx.get(node.id)])};
         case 'VOLTMETER':
             return {v: round6(vOf('p', 'n')), i: 0};
+        case 'OPAMP':
+            return {v: round6(netVoltage(sol, pinNet.get(node.id + ':out'))), i: round6(-sol[branchIdx.get(node.id)])};
         case 'WATTMETER':
             return {v: round6(vOf('vp', 'vn')), i: round6(sol[branchIdx.get(node.id)])};
         case 'CURRENT_SOURCE':
@@ -876,6 +941,24 @@ function readPart(ctx, node) {
 }
 
 /**
+ * Input difference, output and state of an op-amp.
+ *
+ * @param {object} ctx {pinNet, sol, ops}
+ * @param {object} node OPAMP node
+ * @returns {{state: string, vd: number, vout: number}}
+ */
+function readOpamp(ctx, node) {
+    const v = (pin) => netVoltage(ctx.sol, ctx.pinNet.get(node.id + ':' + pin));
+    const state = ctx.ops.get(node.id);
+    const names = {'1': 'sat_high', '0': 'linear', '-1': 'sat_low'};
+    return {
+        state: names[state],
+        vd: round9(v('inp') - v('inn')),
+        vout: round6(v('out')),
+    };
+}
+
+/**
  * Extract component voltages, currents, powers, pin potentials and part states from a converged solution.
  *
  * @param {object} circuit validated DC circuit
@@ -889,7 +972,7 @@ function collectResults(circuit, ctx) {
     });
     const out = {
         status: 'ok', voltages: {}, currents: {}, powers: {}, pinVoltages, leds: {}, lamps: {}, fuses: {}, resistances: {},
-        semis: {},
+        semis: {}, opamps: {},
     };
     for (const node of circuit.nodes) {
         if (node.type === 'OHMMETER') {
@@ -913,6 +996,9 @@ function collectResults(circuit, ctx) {
         } else if (POWER_TYPES.includes(node.type)) {
             out.powers[node.id] = round6(r.v * r.i);
         }
+        if (node.type === 'OPAMP') {
+            out.opamps[node.id] = readOpamp(ctx, node);
+        }
         if (node.type === 'LED') {
             out.leds[node.id] = {on: ctx.leds.get(node.id), lit: r.i >= 0.001, overcurrent: r.i > p.maxCurrent};
         } else if (node.type === 'LAMP') {
@@ -928,16 +1014,38 @@ function collectResults(circuit, ctx) {
 }
 
 /**
- * Update the LED and fuse states from a solution.
+ * Whether the linear operating point of an op-amp is stable: raising the voltage of its controlled source must raise
+ * its output (negative feedback). With positive feedback the response is negative.
+ *
+ * @param {object} circuit validated circuit
+ * @param {object} setup result of prepare()
+ * @param {object} states {leds, fuses, ops, nl, tran}
+ * @param {object} node OPAMP node
+ * @returns {boolean}
+ */
+function opampStable(circuit, setup, states, node) {
+    const out = setup.pinNet.get(node.id + ':out');
+    if (out === 0) {
+        return true;
+    }
+    const sol = solveStep(circuit, setup.pinNet, setup.netCount, setup.branches, states.leds, states.fuses, null,
+        states.nl.size ? states.nl : null, 0, states.tran || null, states.ops, setup.branchIdx.get(node.id));
+    return !sol || sol[out - 1] > 0;
+}
+
+/**
+ * Update the LED, fuse and op-amp states from a solution.
  *
  * @param {object} circuit validated DC circuit
- * @param {Map<string, number>} pinNet net index by pin key
+ * @param {object} setup result of prepare()
  * @param {number[]} sol solution vector
- * @param {Map<string, boolean>} leds LED states (mutated)
- * @param {Map<string, boolean>} fuses fuse states (mutated)
+ * @param {object} states {leds, fuses, ops, nl, tran}: the LED, fuse and op-amp maps are mutated
  * @returns {boolean} whether any state changed
  */
-function updateStates(circuit, pinNet, sol, leds, fuses) {
+function updateStates(circuit, setup, sol, states) {
+    const {pinNet} = setup;
+    const {leds, fuses, ops} = states;
+    const tran = states.tran || null;
     let changed = false;
     for (const node of circuit.nodes) {
         const p = propsOf(node);
@@ -950,6 +1058,25 @@ function updateStates(circuit, pinNet, sol, leds, fuses) {
                 changed = true;
             } else if (isOn && (vd - p.vf) / p.rOn < -LED_EPS) {
                 leds.set(node.id, false);
+                changed = true;
+            }
+        } else if (node.type === 'OPAMP') {
+            const vd = vOf('inp', 'inn');
+            const was = ops.get(node.id);
+            let next = opampNextState(p, was, vd, netVoltage(sol, pinNet.get(node.id + ':out')),
+                tran, tran ? tran.op.get(node.id) : 0);
+            if (was === 0 && !opampStable(circuit, setup, states, node)) {
+                // A linear solution with net positive feedback exists on paper but is not stable: the output goes to a rail.
+                next = vd >= 0 ? 1 : -1;
+            } else if (was !== 0 && next === 0) {
+                // A rail that is not consistent: the linear region is the next guess unless it is unstable (positive
+                // feedback), then the other rail is.
+                ops.set(node.id, 0);
+                next = opampStable(circuit, setup, states, node) ? 0 : -was;
+                ops.set(node.id, was);
+            }
+            if (next !== ops.get(node.id)) {
+                ops.set(node.id, next);
                 changed = true;
             }
         } else if (node.type === 'FUSE' && !fuses.get(node.id)) {
@@ -1002,21 +1129,50 @@ function limitJunctions(node, vnew, vold) {
 }
 
 /**
+ * Move the op-amps between linear and saturated states between Newton iterations, so that a high-gain loop around a
+ * transistor does not have to be solved in the linear region far outside the rails.
+ *
+ * @param {object} circuit validated circuit
+ * @param {Map<string, number>} pinNet net index by pin key
+ * @param {number[]} sol latest solution
+ * @param {object} states {ops, tran}
+ * @returns {boolean} true when no state changed
+ */
+function stepOpamps(circuit, pinNet, sol, states) {
+    let steady = true;
+    for (const node of circuit.nodes) {
+        if (node.type !== 'OPAMP') {
+            continue;
+        }
+        const v = (pin) => netVoltage(sol, pinNet.get(node.id + ':' + pin));
+        const tran = states.tran || null;
+        const next = opampNextState(propsOf(node), states.ops.get(node.id), v('inp') - v('inn'), v('out'), tran,
+            tran ? tran.op.get(node.id) : 0);
+        if (next !== states.ops.get(node.id)) {
+            states.ops.set(node.id, next);
+            steady = false;
+        }
+    }
+    return steady;
+}
+
+/**
  * Newton-Raphson iteration of the nonlinear parts for fixed LED and fuse states.
  *
  * @param {object} circuit validated DC circuit
  * @param {object} base {pinNet, netCount, branches}
- * @param {object} states {leds, fuses, nl}: nl holds the junction voltages and is updated in place
+ * @param {object} states {leds, fuses, ops, nl}: nl holds the junction voltages and is updated in place
  * @param {number} shunt extra conductance from every net to ground
  * @returns {{sol: number[]|null, noConv: boolean, problem: string}}
  */
 function newtonSolve(circuit, base, states, shunt) {
     const {pinNet, netCount, branches} = base;
-    const {leds, fuses, nl} = states;
+    const {leds, fuses, nl, ops} = states;
     const parts = circuit.nodes.filter((n) => nl.has(n.id));
+    const vntol = states.tran && states.tran.init ? VNTOL_INIT : VNTOL;
     let problem = '';
     for (let iter = 0; iter < MAX_NEWTON; iter++) {
-        const sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, nl, shunt, states.tran || null);
+        const sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, nl, shunt, states.tran || null, ops);
         if (!sol) {
             return {sol: null, noConv: false, problem: ''};
         }
@@ -1028,7 +1184,7 @@ function newtonSolve(circuit, base, states, shunt) {
             const vlim = limitJunctions(node, vnew, vold);
             for (let k = 0; k < vnew.length; k++) {
                 const change = Math.abs(vnew[k] - vold[k]);
-                const moving = vlim[k] !== vnew[k] || change > VNTOL + RELTOL * Math.max(Math.abs(vnew[k]), Math.abs(vold[k]));
+                const moving = vlim[k] !== vnew[k] || change > vntol + RELTOL * Math.max(Math.abs(vnew[k]), Math.abs(vold[k]));
                 done = done && !moving;
                 if (moving && change > worst) {
                     worst = change;
@@ -1036,6 +1192,9 @@ function newtonSolve(circuit, base, states, shunt) {
                 }
             }
             nl.set(node.id, vlim);
+        }
+        if (!stepOpamps(circuit, pinNet, sol, states)) {
+            done = false;
         }
         if (done) {
             return {sol, noConv: false, problem: ''};
@@ -1088,14 +1247,15 @@ export function prepare(circuit, transient = false) {
  * Initial LED, fuse and semiconductor states of a circuit.
  *
  * @param {object} circuit validated circuit
- * @returns {{leds: Map, fuses: Map, nl: Map}}
+ * @returns {{leds: Map, fuses: Map, nl: Map, ops: Map}}
  */
 export function newStates(circuit) {
     const leds = new Map(circuit.nodes.filter((n) => n.type === 'LED').map((n) => [n.id, false]));
     const fuses = new Map(circuit.nodes.filter((n) => n.type === 'FUSE').map((n) => [n.id, false]));
     const nl = new Map(circuit.nodes.filter((n) => SEMI_TYPES.includes(n.type)).map((n) => [n.id, n.type === 'NPN' ||
         n.type === 'PNP' || n.type === 'NMOS' || n.type === 'PMOS' ? [0, 0] : [0]]));
-    return {leds, fuses, nl};
+    const ops = new Map(circuit.nodes.filter((n) => n.type === 'OPAMP').map((n) => [n.id, 0]));
+    return {leds, fuses, nl, ops};
 }
 
 /**
@@ -1108,8 +1268,8 @@ export function newStates(circuit) {
  */
 export function settle(circuit, setup, states) {
     const {pinNet, netCount, branches} = setup;
-    const {leds, fuses, nl} = states;
-    const maxIter = Math.max(20, 2 * (leds.size + fuses.size) + 4);
+    const {leds, fuses, nl, ops} = states;
+    const maxIter = Math.max(20, 2 * (leds.size + fuses.size + ops.size) + 4);
     let sol = null;
     for (let iter = 0; iter < maxIter; iter++) {
         if (nl.size) {
@@ -1119,12 +1279,12 @@ export function settle(circuit, setup, states) {
             }
             sol = r.sol;
         } else {
-            sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, null, 0, states.tran || null);
+            sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, null, 0, states.tran || null, ops);
         }
         if (!sol) {
             return {status: 'short_circuit', sol: null, problem: ''};
         }
-        if (!updateStates(circuit, pinNet, sol, leds, fuses)) {
+        if (!updateStates(circuit, setup, sol, states)) {
             break;
         }
     }
@@ -1145,9 +1305,74 @@ export function settle(circuit, setup, states) {
  */
 export function collect(circuit, setup, states, sol) {
     return collectResults(circuit, {
-        pinNet: setup.pinNet, sol, branchIdx: setup.branchIdx, leds: states.leds, fuses: states.fuses,
+        pinNet: setup.pinNet, sol, branchIdx: setup.branchIdx, leds: states.leds, fuses: states.fuses, ops: states.ops,
         netCount: setup.netCount, branches: setup.branches, tran: states.tran || null,
     });
+}
+
+/**
+ * Small-signal conductance rows of a diode, bipolar or field-effect transistor at its operating point: for every
+ * terminal, the current into the terminal as a sum of g * (V(p) - V(n)) terms.
+ *
+ * @param {object} node circuit node
+ * @param {number[]} v junction voltages normalised to NPN / NMOS polarity (see junctionVoltages)
+ * @returns {Array<{pin: string, terms: Array<{p: string, n: string, g: number}>}>}
+ */
+function smallSignalRows(node, v) {
+    const p = propsOf(node);
+    if (node.type === 'NPN' || node.type === 'PNP') {
+        const ev = bjtEval(p, v[0], v[1]);
+        const be = {p: 'b', n: 'e'};
+        const bc = {p: 'b', n: 'c'};
+        return [
+            {pin: 'c', terms: [{...be, g: ev.dIcBe}, {...bc, g: ev.dIcBc}]},
+            {pin: 'b', terms: [{...be, g: ev.dIbBe}, {...bc, g: ev.dIbBc}]},
+            {pin: 'e', terms: [{...be, g: -(ev.dIcBe + ev.dIbBe)}, {...bc, g: -(ev.dIcBc + ev.dIbBc)}]},
+        ];
+    }
+    if (node.type === 'NMOS' || node.type === 'PMOS') {
+        const ev = mosEval(p, v[0], v[1]);
+        const gs = {p: 'g', n: 's'};
+        const ds = {p: 'd', n: 's'};
+        return [
+            {pin: 'd', terms: [{...gs, g: ev.gm}, {...ds, g: ev.gds}]},
+            {pin: 's', terms: [{...gs, g: -ev.gm}, {...ds, g: -ev.gds}]},
+        ];
+    }
+    const g = diodeEval(node.type, p, v[0]).g;
+    const ak = {p: 'a', n: 'k'};
+    return [{pin: 'a', terms: [{...ak, g}]}, {pin: 'k', terms: [{...ak, g: -g}]}];
+}
+
+/**
+ * Operating point for a small-signal (AC) analysis: the DC solution with every generator at its offset, the
+ * small-signal rows of the semiconductors and the op-amps that sit at a rail.
+ *
+ * @param {object} circuit validated, expanded circuit
+ * @returns {{status: string, small: Map<string, Array>, saturated: string[]}}
+ */
+export function biasPoint(circuit) {
+    const quiet = {
+        ...circuit,
+        nodes: circuit.nodes.map((n) => (n.type === 'WAVE_SOURCE' ? {...n, props: {...n.props, amplitude: 0}} : n)),
+    };
+    const setup = prepare(quiet, false);
+    if (!setup) {
+        return {status: 'no_ground', small: new Map(), saturated: []};
+    }
+    const states = newStates(quiet);
+    const r = settle(quiet, setup, states);
+    if (r.status !== 'ok') {
+        return {status: r.status, small: new Map(), saturated: []};
+    }
+    const small = new Map();
+    for (const node of quiet.nodes) {
+        if (SEMI_TYPES.includes(node.type)) {
+            small.set(node.id, smallSignalRows(node, junctionVoltages(node, setup.pinNet, r.sol)));
+        }
+    }
+    const saturated = quiet.nodes.filter((n) => n.type === 'OPAMP' && states.ops.get(n.id) !== 0).map((n) => n.id);
+    return {status: 'ok', small, saturated};
 }
 
 /**
@@ -1160,7 +1385,7 @@ export function solveCircuit(input) {
     const circuit = expandThree(input);
     const empty = (status) => ({
         status, voltages: {}, currents: {}, powers: {}, pinVoltages: {}, leds: {}, lamps: {}, fuses: {}, resistances: {},
-        semis: {}, problem: '',
+        semis: {}, opamps: {}, problem: '',
     });
     const setup = prepare(circuit);
     if (!setup) {
@@ -1203,6 +1428,9 @@ export function runCase(testCase) {
     }
     if (Object.keys(res.semis).length) {
         out.semis = res.semis;
+    }
+    if (Object.keys(res.opamps).length) {
+        out.opamps = res.opamps;
     }
     return out;
 }

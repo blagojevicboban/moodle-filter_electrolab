@@ -149,7 +149,7 @@ test('input checks', () => {
     assert.equal(validateOptions({frequency: 0}), 'bad_ac');
     assert.equal(validateOptions({frequency: 50}), null);
     assert.equal(validateOptions({type: 'sweep', fstart: 1, fstop: 1e9, perDecade: 1000, out: 'v:c1'}), 'too_many_points');
-    const nonlinear = {schema: 'electrolab-v1', nodes: [{id: 'd1', type: 'DIODE'}, {id: 'g', type: 'GROUND'}], wires: []};
+    const nonlinear = {schema: 'electrolab-v1', nodes: [{id: 'd1', type: 'LED'}, {id: 'g', type: 'GROUND'}], wires: []};
     assert.equal(analyzeAc(nonlinear, {frequency: 50}).error, 'nonlinear_ac');
 });
 

@@ -35,9 +35,14 @@ import {downloadSvg, downloadPng} from './exporter';
 import {validateCircuit, solveCircuit, TYPES, pinsOf, propsOf} from '../engine/dc';
 import {SEMI_TYPES, SEMI_DEFAULTS, SEMI_RANGES, SEMI_MODELS} from '../engine/semi';
 import {THREE_TYPES, THREE_DEFAULTS, THREE_RANGES} from '../engine/three';
+import {OPAMP_TYPES, OPAMP_DEFAULTS, OPAMP_RANGES} from '../engine/opamp';
 
 const PALETTE = [
-    {key: 'components', types: TYPES.filter((type) => !DYNAMIC.includes(type) && !THREE_TYPES.includes(type))},
+    {
+        key: 'components',
+        types: TYPES.filter((type) => !DYNAMIC.includes(type) && !THREE_TYPES.includes(type) && !OPAMP_TYPES.includes(type)),
+    },
+    {key: 'amplifiers', types: OPAMP_TYPES},
     {key: 'dynamic', types: DYNAMIC},
     {key: 'three', types: THREE_TYPES},
     {key: 'other', types: ['NOTE']},
@@ -63,6 +68,7 @@ const DEFAULTS = {
     WAVE_SOURCE: {label: 'G', props: {shape: 0, amplitude: 5, offset: 0, frequency: 1000, duty: 0.5, phase: 0}},
     SWITCH_TIMED: {label: 'S', props: {closed: 0, t1: 0.001, t2: -1}},
     TRANSFORMER: {label: 'T', props: {l1: 0.1, ratio: 1, k: 0.99, ideal: 0}},
+    OPAMP: {label: 'U', props: Object.assign({}, OPAMP_DEFAULTS.OPAMP)},
     THREE_PHASE_SOURCE: {label: 'G3', props: Object.assign({}, THREE_DEFAULTS.THREE_PHASE_SOURCE)},
     THREE_PHASE_LOAD: {label: 'Z3', props: Object.assign({}, THREE_DEFAULTS.THREE_PHASE_LOAD)},
     DIODE: {label: 'D', props: Object.assign({model: '1N4148'}, SEMI_DEFAULTS.DIODE)},
@@ -134,6 +140,10 @@ const THREE_FIELD_STRINGS = {
     vline: 'prop_vline', frequency: 'prop_frequency', resistance: 'prop_phase_resistance', inductance: 'prop_phase_inductance',
     capacitance: 'prop_phase_capacitance',
 };
+const OPAMP_FIELD_STRINGS = {gain: 'prop_gain', gbw: 'prop_gbw', vpos: 'prop_vpos', vneg: 'prop_vneg'};
+FIELDS.OPAMP = Object.keys(OPAMP_RANGES.OPAMP).map((key) => ({
+    key, str: OPAMP_FIELD_STRINGS[key], min: OPAMP_RANGES.OPAMP[key][0], max: OPAMP_RANGES.OPAMP[key][1], step: 'any',
+}));
 THREE_TYPES.forEach((type) => {
     FIELDS[type] = Object.keys(THREE_RANGES[type]).map((key) => ({
         key, str: THREE_FIELD_STRINGS[key], min: THREE_RANGES[type][key][0], max: THREE_RANGES[type][key][1], step: 'any',
@@ -947,6 +957,14 @@ export class Workspace {
             }
             return selects;
         }
+        if (node.type === 'OPAMP') {
+            return [{
+                key: 'ideal', label: t('prop_ideal'),
+                options: [0, 1].map((v) => ({
+                    value: v, label: t(v ? 'opamp_ideal' : 'opamp_real'), selected: p.ideal === v,
+                })),
+            }];
+        }
         if (node.type === 'TRANSFORMER') {
             return [{
                 key: 'ideal', label: t('prop_ideal'),
@@ -995,12 +1013,29 @@ export class Workspace {
         } else if (n.type === 'FUSE' && this.result.fuses[n.id]) {
             warn = this.result.fuses[n.id].blown;
             state = t(warn ? 'fuse_blown' : 'fuse_ok');
-        } else if (this.result.semis && this.result.semis[n.id]) {
-            const info = this.result.semis[n.id];
-            warn = !!info.overload;
-            state = t('region_' + info.region) + (warn ? ' (' + t('semi_overload') + ')' : '');
+        } else {
+            return this.activeState(n);
         }
         return {state, warn};
+    }
+
+    /**
+     * Status text of an op-amp, diode or transistor for the analysis table.
+     *
+     * @param {object} n circuit node
+     * @returns {{state: string, warn: boolean}}
+     */
+    activeState(n) {
+        const op = this.result.opamps ? this.result.opamps[n.id] : null;
+        const info = this.result.semis ? this.result.semis[n.id] : null;
+        if (op) {
+            return {state: t('opamp_' + op.state), warn: false};
+        }
+        if (info) {
+            const note = info.overload ? ' (' + t('semi_overload') + ')' : '';
+            return {state: t('region_' + info.region) + note, warn: !!info.overload};
+        }
+        return {state: '', warn: false};
     }
 
     /**

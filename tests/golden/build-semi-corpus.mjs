@@ -154,6 +154,49 @@ invalid('invalid-bjt-beta', 'A current gain below 5 is rejected with bad_prop', 
 invalid('invalid-diode-n', 'An emission coefficient above 3 is rejected with bad_prop', dc('Bad', [D('d1', 'DIODE', {n: 5}), GND()], []), 'bad_prop');
 invalid('invalid-diode-pin', 'A diode has no pin b', dc('Bad', [D('d1', 'DIODE'), R('r1'), GND()], ['d1:b>r1:a']), 'bad_pin');
 
+
+// Operational amplifier (phase D).
+const OA = (id, props = {}) => D(id, 'OPAMP', props);
+const inverting = (vin, props = {}, rf = 10000) => dc('Inv', [V('v1', vin), R('r1', 1000), R('r2', rf), OA('u1', props), GND()],
+    ['v1:p>r1:a', 'r1:b>u1:inn', 'r2:a>u1:inn', 'r2:b>u1:out', 'u1:inp>gnd:gnd', 'v1:n>gnd:gnd']);
+solve('opamp-inverting', 'Inverting amplifier with Rf 10k and Rin 1k: gain close to -10 (finite open-loop gain)', inverting(1));
+solve('opamp-inverting-ideal', 'The same amplifier with an ideal op-amp: gain -10 and no error', inverting(1, {ideal: 1}));
+solve('opamp-saturated', 'An input of 2 V would need -20 V: the output stops at the negative rail', inverting(2));
+solve('opamp-noninverting', 'Non-inverting amplifier gain 1 + 10k / 1k = 11', dc('Non', [V('v1', 0.5), R('r1', 1000), R('r2', 10000), OA('u1'), GND()],
+    ['v1:p>u1:inp', 'r1:a>u1:inn', 'r1:b>gnd:gnd', 'r2:a>u1:inn', 'r2:b>u1:out', 'v1:n>gnd:gnd']));
+solve('opamp-follower', 'Voltage follower: the output equals the input', dc('Buf', [V('v1', 3), R('r1', 100), OA('u1'), GND()],
+    ['v1:p>u1:inp', 'u1:inn>u1:out', 'u1:out>r1:a', 'r1:b>gnd:gnd', 'v1:n>gnd:gnd']));
+solve('opamp-summing', 'Summing amplifier: -(V1 + 2 V2) with Rf = R1 = 10k and R2 = 5k', dc('Sum',
+    [V('v1', 1), V('v2', 0.5), R('r1', 10000), R('r2', 5000), R('rf', 10000), OA('u1'), GND()],
+    ['v1:p>r1:a', 'r1:b>u1:inn', 'v2:p>r2:a', 'r2:b>u1:inn', 'rf:a>u1:inn', 'rf:b>u1:out', 'u1:inp>gnd:gnd', 'v1:n>gnd:gnd',
+        'v2:n>gnd:gnd']));
+solve('opamp-difference', 'Difference amplifier with four equal resistors: V2 - V1', dc('Diff',
+    [V('v1', 1), V('v2', 3), R('r1', 10000), R('r2', 10000), R('r3', 10000), R('r4', 10000), OA('u1'), GND()],
+    ['v1:p>r1:a', 'r1:b>u1:inn', 'r2:a>u1:inn', 'r2:b>u1:out', 'v2:p>r3:a', 'r3:b>u1:inp', 'r4:a>u1:inp', 'r4:b>gnd:gnd',
+        'v1:n>gnd:gnd', 'v2:n>gnd:gnd']));
+solve('opamp-comparator-high', 'Without feedback a positive input difference drives the output to the positive rail',
+    dc('Cmp', [V('v1', 1), V('v2', 0.5), OA('u1'), R('r1', 10000), GND()],
+        ['v1:p>u1:inp', 'v2:p>u1:inn', 'u1:out>r1:a', 'r1:b>gnd:gnd', 'v1:n>gnd:gnd', 'v2:n>gnd:gnd']));
+solve('opamp-comparator-low', 'A negative input difference drives the output to the negative rail',
+    dc('Cmp', [V('v1', 0.5), V('v2', 1), OA('u1'), R('r1', 10000), GND()],
+        ['v1:p>u1:inp', 'v2:p>u1:inn', 'u1:out>r1:a', 'r1:b>gnd:gnd', 'v1:n>gnd:gnd', 'v2:n>gnd:gnd']));
+solve('opamp-single-supply', 'A follower on a single 0 to 5 V supply passes 4 V (a larger input would stop at 5 V)', dc('Buf5',
+    [V('v1', 4), R('r1', 100), OA('u1', {vpos: 5, vneg: 0}), GND()],
+    ['v1:p>u1:inp', 'u1:inn>u1:out', 'u1:out>r1:a', 'r1:b>gnd:gnd', 'v1:n>gnd:gnd']));
+solve('opamp-schmitt-dc', 'Inverting Schmitt trigger at 0 V input: positive feedback has no stable linear point and the output goes to a rail',
+    dc('Sch', [V('v1', 0), R('r1', 1000), R('r2', 1000), OA('u1'), GND()],
+        ['v1:p>u1:inn', 'u1:out>r2:a', 'r2:b>u1:inp', 'u1:inp>r1:a', 'r1:b>gnd:gnd', 'v1:n>gnd:gnd']));
+solve('opamp-schmitt-high-input', 'The same Schmitt trigger with 8 V at the input: output at the negative rail',
+    dc('Sch', [V('v1', 8), R('r1', 1000), R('r2', 1000), OA('u1'), GND()],
+        ['v1:p>u1:inn', 'u1:out>r2:a', 'r2:b>u1:inp', 'u1:inp>r1:a', 'r1:b>gnd:gnd', 'v1:n>gnd:gnd']));
+solve('opamp-bjt-booster', 'An op-amp drives an emitter follower inside its feedback loop (Newton and op-amp states together)',
+    dc('Boost', [V('vcc', 12), V('v1', 3), D('q1', 'NPN'), R('re', 100), OA('u1'), GND()],
+        ['vcc:p>q1:c', 'u1:out>q1:b', 'q1:e>re:a', 're:b>gnd:gnd', 'q1:e>u1:inn', 'v1:p>u1:inp', 'v1:n>gnd:gnd', 'vcc:n>gnd:gnd']));
+invalid('invalid-opamp-rails', 'The negative rail must be below the positive rail', dc('Bad', [OA('u1', {vpos: 5, vneg: 6}), GND()], []), 'bad_prop');
+invalid('invalid-opamp-gain', 'An open-loop gain below 10 is rejected', dc('Bad', [OA('u1', {gain: 2}), GND()], []), 'bad_prop');
+invalid('invalid-opamp-pin', 'An op-amp has no pin a', dc('Bad', [OA('u1'), R('r1'), GND()], ['u1:a>r1:a']), 'bad_pin');
+
+
 fs.mkdirSync(OUT, {recursive: true});
 for (const old of fs.readdirSync(OUT).filter((f) => f.endsWith('.json'))) {
     fs.unlinkSync(OUT + '/' + old);

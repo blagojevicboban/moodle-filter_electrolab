@@ -169,7 +169,7 @@ test('every converged solution satisfies KCL at every net within 1e-8 A', () => 
         let sum = 0;
         for (const node of c.circuit.nodes) {
             if (res.powers[node.id] !== undefined) {
-                sum += node.type === 'VOLTAGE_SOURCE' ? -res.powers[node.id] : res.powers[node.id];
+                sum += ['VOLTAGE_SOURCE', 'OPAMP'].includes(node.type) ? -res.powers[node.id] : res.powers[node.id];
             }
         }
         assert.ok(Math.abs(sum) < 1e-5 * (1 + Math.abs(res.powers.v1 || 0)), file + ' power balance ' + sum);

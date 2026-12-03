@@ -22,8 +22,9 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {validateCircuit, prepare, propsOf} from './dc';
+import {validateCircuit, prepare, propsOf, biasPoint} from './dc';
 import {expandThree} from './three';
+import {opampGain, opampPole} from './opamp';
 
 export const MAX_POINTS = 2000;
 export const F_MIN = 0.001;
@@ -32,14 +33,16 @@ const GMIN = 1e-12;
 const G_CLOSED = 1000;
 const PIVOT_EPS = 1e-30;
 const ONE_OVER_SQRT2 = Math.SQRT1_2;
-// Parts that cannot be linearised without an operating point (small-signal models come with the amplifier phase).
-const NONLINEAR = ['LED', 'DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS'];
+// Parts that cannot be linearised (the LED model is piecewise linear and has no small-signal form).
+const NONLINEAR = ['LED'];
+// Parts that need the DC operating point before the small-signal analysis.
+const BIASED = ['DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS', 'OPAMP'];
 // Line pairs of the line voltages of a three-phase part.
 const SIDES_AB = [['a', 'b'], ['b', 'c'], ['c', 'a']];
 // Parts that carry a branch current row, with the pins of their first current.
 const BRANCH_PINS = {
     VOLTAGE_SOURCE: ['p', 'n'], WAVE_SOURCE: ['p', 'n'], AMMETER: ['p', 'n'], WATTMETER: ['ip', 'in'],
-    INDUCTOR: ['a', 'b'], TRANSFORMER: ['p1', 'p2'],
+    INDUCTOR: ['a', 'b'], TRANSFORMER: ['p1', 'p2'], OPAMP: ['out', null],
 };
 
 /**
@@ -195,14 +198,64 @@ function div(a, b) {
 }
 
 /**
+ * DC operating point of the semiconductors and op-amps of a circuit, null when it has none.
+ *
+ * @param {object} circuit validated, expanded circuit
+ * @returns {{status: string, small: Map, saturated: string[]}|null}
+ */
+function operatingPoint(circuit) {
+    return circuit.nodes.some((n) => BIASED.includes(n.type)) ? biasPoint(circuit) : null;
+}
+
+/**
+ * Error code for circuits an AC analysis cannot handle (LED, non-sine sources), or null.
+ *
+ * @param {object} circuit validated, expanded circuit
+ * @returns {string|null}
+ */
+function unsupportedError(circuit) {
+    if (circuit.nodes.some((n) => NONLINEAR.includes(n.type))) {
+        return 'nonlinear_ac';
+    }
+    return onlySine(circuit) ? null : 'ac_shape';
+}
+
+/**
+ * Stamp the real small-signal conductances of a semiconductor into the real part of the AC matrix.
+ *
+ * @param {number[][]} are real part of the matrix
+ * @param {Function} net node and pin name to net index
+ * @param {object} node circuit node
+ * @param {Array<{pin: string, terms: Array<{p: string, n: string, g: number}>}>} rows rows of smallSignalRows()
+ */
+function stampSmallSignal(are, net, node, rows) {
+    rows.forEach(({pin, terms}) => {
+        const row = net(node, pin);
+        if (row <= 0) {
+            return;
+        }
+        terms.forEach((t) => {
+            const [np, nn] = [net(node, t.p), net(node, t.n)];
+            if (np > 0) {
+                are[row - 1][np - 1] += t.g;
+            }
+            if (nn > 0) {
+                are[row - 1][nn - 1] -= t.g;
+            }
+        });
+    });
+}
+
+/**
  * Assemble and solve the AC system.
  *
  * @param {object} circuit validated circuit
  * @param {object} setup result of prepare()
  * @param {number} freq frequency in hertz
+ * @param {{small: Map<string, Array>}|null} bias operating point of the semiconductors, or null when there are none
  * @returns {{netRe: number[], netIm: number[], cur: Map<string, number[][]>}|null} node and branch phasors or null if singular
  */
-function solveAt(circuit, setup, freq) {
+function solveAt(circuit, setup, freq, bias) {
     const {pinNet, netCount} = setup;
     const w = 2 * Math.PI * freq;
     const rows = [];
@@ -276,6 +329,9 @@ function solveAt(circuit, setup, freq) {
                 admit(net(node, 'a'), net(node, 'b'), G_CLOSED, 0);
                 break;
             default:
+                if (bias && bias.small.has(node.id)) {
+                    stampSmallSignal(are, net, node, bias.small.get(node.id));
+                }
                 break;
         }
     });
@@ -307,6 +363,23 @@ function solveAt(circuit, setup, freq) {
                 aim[r2][row] -= w * m;
                 aim[r2][r2] -= w * l2;
             }
+            return;
+        }
+        if (node.type === 'OPAMP') {
+            // V(out) - G (V(inp) - V(inn)) = 0 with G = A / (1 + j w / wp): the single-pole open-loop gain.
+            const [inp, inn, out] = ['inp', 'inn', 'out'].map((pin) => net(node, pin));
+            const pole = opampPole(p);
+            const x = pole > 0 ? w / pole : 0;
+            const gr = opampGain(p) / (1 + x * x);
+            const gi = -opampGain(p) * x / (1 + x * x);
+            coupleNets(out, 0, row);
+            voltageRow(row, out, 0, 1);
+            [[inp, 1], [inn, -1]].forEach(([n, sign]) => {
+                if (n > 0) {
+                    are[row][n - 1] -= sign * gr;
+                    aim[row][n - 1] -= sign * gi;
+                }
+            });
             return;
         }
         const [pinP, pinN] = BRANCH_PINS[node.type];
@@ -377,6 +450,14 @@ function readAll(circuit, setup, freq, sol) {
     setup.pinNet.forEach((net, key) => {
         const v = vNet(net);
         out.pinVoltages[key] = phasor(v[0], v[1]);
+    });
+    circuit.nodes.filter((n) => n.type === 'OPAMP').forEach((node) => {
+        const branch = sol.cur.get(node.id)[0];
+        const v = vNet(setup.pinNet.get(node.id + ':out'));
+        out.voltages[node.id] = phasor(v[0], v[1]);
+        out.currents[node.id] = phasor(-branch[0], -branch[1]);
+        // Output power the op-amp delivers into the circuit: S = V I* / 2.
+        out.powers[node.id] = powerOf([(v[0] * -branch[0] + v[1] * -branch[1]) / 2, (v[1] * -branch[0] - v[0] * -branch[1]) / 2]);
     });
     circuit.nodes.forEach((node) => {
         const p = propsOf(node);
@@ -534,11 +615,18 @@ export function analyzeAc(input, opts) {
     if (!setup) {
         return empty('no_ground');
     }
-    const sol = solveAt(circuit, setup, opts.frequency);
+    const bias = operatingPoint(circuit);
+    if (bias && bias.status !== 'ok') {
+        return empty(bias.status);
+    }
+    const sol = solveAt(circuit, setup, opts.frequency, bias);
     if (!sol) {
         return empty('short_circuit');
     }
     const res = {...empty('ok'), ...readAll(circuit, setup, opts.frequency, sol)};
+    if (bias && bias.saturated.length) {
+        res.saturated = bias.saturated;
+    }
     if (circuit.meta && circuit.meta.three) {
         addThreePhase(circuit.meta.three, res);
     }
@@ -615,26 +703,27 @@ export function sweepAc(input, opts) {
         return {...base, error};
     }
     const circuit = expandThree(input);
-    if (circuit.nodes.some((n) => NONLINEAR.includes(n.type))) {
-        return {...base, error: 'nonlinear_ac'};
-    }
-    if (!onlySine(circuit)) {
-        return {...base, error: 'ac_shape'};
+    const unsupported = unsupportedError(circuit);
+    if (unsupported) {
+        return {...base, error: unsupported};
     }
     const setup = prepare(circuit, false);
     if (!setup) {
         return {...base, status: 'no_ground'};
     }
-    const source = circuit.nodes.find((n) => n.type === 'WAVE_SOURCE');
-    const ref = opts.ref || (source ? 'v:' + source.id : null);
+    const ref = sweepReference(circuit, opts);
     if (!ref) {
         return {...base, error: 'no_source'};
     }
+    const bias = operatingPoint(circuit);
+    if (bias && bias.status !== 'ok') {
+        return {...base, status: bias.status};
+    }
     const freqs = sweepFrequencies(opts.fstart, opts.fstop, opts.perDecade === undefined ? 20 : opts.perDecade);
-    const out = {...base, status: 'ok', f: freqs};
+    const out = {...base, status: 'ok', f: freqs, ...(bias && bias.saturated.length ? {saturated: bias.saturated} : {})};
     let lastPhase = 0;
     for (const freq of freqs) {
-        const sol = solveAt(circuit, setup, freq);
+        const sol = solveAt(circuit, setup, freq, bias);
         if (!sol) {
             return {...base, status: 'short_circuit', f: freqs};
         }
@@ -649,20 +738,43 @@ export function sweepAc(input, opts) {
         }
         const q = div([num.re, num.im], [den.re, den.im]);
         const mag = Math.hypot(q[0], q[1]);
-        let deg = Math.atan2(q[1], q[0]) * 180 / Math.PI;
-        // Unwrap so that the phase curve is continuous.
-        while (deg - lastPhase > 180) {
-            deg -= 360;
-        }
-        while (deg - lastPhase < -180) {
-            deg += 360;
-        }
+        const deg = unwrapPhase(Math.atan2(q[1], q[0]) * 180 / Math.PI, lastPhase);
         lastPhase = deg;
         out.gain.push(sig9(mag));
         out.db.push(mag > 0 ? round9(20 * Math.log10(mag)) : -400);
         out.phase.push(round9(deg));
     }
     return summarize(out);
+}
+
+/**
+ * Reference signal of a sweep: the one named in the options, else the voltage of the first generator.
+ *
+ * @param {object} circuit validated, expanded circuit
+ * @param {object} opts sweep settings
+ * @returns {string|null}
+ */
+function sweepReference(circuit, opts) {
+    const source = circuit.nodes.find((n) => n.type === 'WAVE_SOURCE');
+    return opts.ref || (source ? 'v:' + source.id : null);
+}
+
+/**
+ * Shift a phase by whole turns so that it lies within half a turn of the previous one (continuous phase curve).
+ *
+ * @param {number} deg phase in degrees
+ * @param {number} previous previous phase in degrees
+ * @returns {number}
+ */
+function unwrapPhase(deg, previous) {
+    let out = deg;
+    while (out - previous > 180) {
+        out -= 360;
+    }
+    while (out - previous < -180) {
+        out += 360;
+    }
+    return out;
 }
 
 /**
