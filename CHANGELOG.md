@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0 (2026-12-03)
+
+- First stable release (`MATURITY_STABLE`).
+- Fault injection on three-phase parts (`THREE_PHASE_SOURCE` open/drift, `THREE_PHASE_LOAD` open/short/drift) and operational
+  amplifiers (`OPAMP` open/short, with 1 GOhm leak resistor on a floating input pin so the DC matrix stays solvable), mirrored in
+  `qtype_electrolab` with updated golden-fault corpus (30 cases) and `docs/SEMANTICS.md` section 12a.
+- Untangled schematic layout of the `three_two_wattmeter` preset so wattmeter labels and wires do not overlap.
+- Responsive mobile CSS (`@media (max-width: 768px)`) for the workspace palette, inspector, canvas, oscilloscope and Bode plots.
+
 ## 0.8.0 (2026-12-03)
 
 - Phase E, fault finding: a part can carry a hidden fault, open, short circuit or value drift (a factor from 0.01 to 100). The

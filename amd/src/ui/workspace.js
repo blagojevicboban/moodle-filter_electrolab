@@ -970,7 +970,7 @@ export class Workspace {
         const kinds = [];
         if (FAULT_PINS[node.type]) {
             kinds.push('open');
-            if (!['VOLTAGE_SOURCE', 'WAVE_SOURCE'].includes(node.type)) {
+            if (!['VOLTAGE_SOURCE', 'WAVE_SOURCE', 'THREE_PHASE_SOURCE'].includes(node.type)) {
                 kinds.push('short');
             }
         }

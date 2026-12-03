@@ -134,3 +134,52 @@ test('an AC analysis uses the drifted value', () => {
     const mag = (c) => analyzeAc(c, {type: 'single', frequency: 1000}).currents.r1.mag;
     close(mag(rl()) / mag(rl(2)), 2, 1e-6);
 });
+
+const threePhase = (loadFault, neutral = false) => ({
+    schema: 'electrolab-v1', meta: {},
+    nodes: [
+        {id: 's', type: 'THREE_PHASE_SOURCE', props: {vline: 400, frequency: 50}},
+        {id: 'l', type: 'THREE_PHASE_LOAD', props: {resistance: 100}, ...(loadFault ? {fault: loadFault} : {})},
+        {id: 'gnd', type: 'GROUND'},
+    ],
+    wires: [['s:a', 'l:a'], ['s:b', 'l:b'], ['s:c', 'l:c'], ['s:n', 'gnd:gnd']].concat(neutral ? [['s:n', 'l:n']] : [])
+        .map(([from, to], i) => ({id: 'w' + i, from, to})),
+});
+const acPoint = (c) => analyzeAc(c, {type: 'single', frequency: 50});
+
+test('a three-phase load with an open line pin carries no current in that line', () => {
+    assert.equal(validateCircuit(threePhase({kind: 'open', pin: 'b'})), null);
+    const healthy = acPoint(threePhase(undefined, true));
+    const open = acPoint(threePhase({kind: 'open', pin: 'b'}, true));
+    close(healthy.currents['l:a'].mag, 400 / Math.sqrt(3) / 100 * Math.SQRT2, 1e-4);
+    close(open.currents['l:b'].mag, 0, 1e-6);
+    close(open.currents['l:a'].mag, healthy.currents['l:a'].mag, 1e-4);
+});
+
+test('without a neutral an open line leaves two phases in series across the line voltage', () => {
+    const open = acPoint(threePhase({kind: 'open', pin: 'b'}));
+    close(open.currents['l:a'].mag, 400 * Math.SQRT2 / 200, 1e-4);
+});
+
+test('a drift fault scales the three-phase load', () => {
+    const healthy = acPoint(threePhase(undefined, true));
+    const drift = acPoint(threePhase({kind: 'drift', factor: 2}, true));
+    close(healthy.currents['l:a'].mag / drift.currents['l:a'].mag, 2, 1e-6);
+});
+
+test('two line pins of a three-phase load can be shorted but not those of a source', () => {
+    assert.equal(validateCircuit(threePhase({kind: 'short', pin: 'a', pin2: 'b'})), null);
+    const shorted = acPoint(threePhase({kind: 'short', pin: 'a', pin2: 'b'}, true));
+    assert.equal(shorted.status, 'short_circuit', 'a short between two lines of an ideal star source is a short circuit');
+    const bad = threePhase();
+    bad.nodes[0].fault = {kind: 'short'};
+    assert.equal(validateCircuit(bad), 'bad_fault');
+});
+
+test('an op-amp with a faulty feedback resistor saturates and a floating input still solves', () => {
+    const get = (name) => JSON.parse(fs.readFileSync(path.join(dir, files.find((f) => f.includes(name))), 'utf8'));
+    close(solveCircuit(get('opamp-healthy').circuit).voltages.vm1, -10, 2e-3);
+    close(solveCircuit(get('opamp-rf-open').circuit).voltages.vm1, -12, 1e-6);
+    assert.equal(solveCircuit(get('opamp-inn-open').circuit).status, 'ok');
+    close(solveCircuit(get('opamp-inputs-short').circuit).voltages.vm1, 0, 1e-6);
+});

@@ -1,24 +1,30 @@
-<p>Interactive circuit simulator for Moodle: students build and measure DC circuits and watch transients on an oscilloscope and analyse AC circuits with phasors and Bode plots, with sources, resistors, capacitors, inductors, switches, lamps, fuses, LEDs, diodes, transistors and meters.</p>
-<p><strong>What's new in 0.8.0</strong></p>
+<p>Interactive analog electronics and electrical engineering circuit simulator for Moodle: students build, wire and measure DC networks, semiconductor circuits, transients on an oscilloscope, AC circuits with phasors and Bode plots, three-phase systems, operational amplifiers and fault-finding labs right in the browser.</p>
+<p><strong>Live demo:</strong> <a href="https://demo.codelabedu.com">https://demo.codelabedu.com</a></p>
+<p><strong>What's new in 1.0.0</strong></p>
 <ul>
-<li><strong>Fault finding:</strong> parts with a hidden fault (open, short circuit, value drift) and hidden values, so students find the fault with meters, the oscilloscope and the AC panel.</li>
-<li><strong>Questions:</strong> predict then measure, and diagnosis of the faulty part, graded on the server.</li>
-<li><strong>Ready exercises:</strong> sixty-three in all, four of them fault finding.</li>
+<li><strong>First stable release:</strong> ready for production use across DC, semiconductors, transients, AC, three-phase systems, op-amps and fault finding.</li>
+<li><strong>Expanded fault injection:</strong> open, short and drift faults now also work on three-phase sources and loads and on operational amplifiers.</li>
+<li><strong>Cleaner schematics and mobile layout:</strong> untangled two-wattmeter three-phase layout and responsive workspace styling on small screens.</li>
 </ul>
-<p><strong>Earlier releases</strong></p>
+<p><strong>Core capabilities</strong></p>
 <ul>
-<li><strong>Op-amps and amplifiers (0.7.0):</strong> an operational amplifier with gain, bandwidth and supply rails (saturation, Schmitt trigger, integrator), and AC analysis of diode and transistor stages with gain and Bode plots.</li>
-<li><strong>Three-phase systems (0.6.0):</strong> a three-phase source and load in star or delta, line and phase voltages and currents, neutral current, power per phase and in total, the two-wattmeter method and power factor correction, with a phasor diagram of the three phases.</li>
-<li><strong>AC circuits (0.5.0):</strong> phasors, impedance, power, Bode plots and a transformer.</li>
-<li><strong>Earlier:</strong> transients with an oscilloscope, diodes and transistors with part-number presets, current source, potentiometer, lamp, fuse, wattmeter and ohmmeter.</li>
-</ul>
-<p><strong>Features</strong></p>
-<ul>
-<li><strong>Embed anywhere:</strong> a preset or your own circuit in any text, sandbox or read-only.</li>
-<li><strong>With the family:</strong> tiny_electrolab builds circuits in the editor, qtype_electrolab grades them.</li>
+<li><strong>DC networks:</strong> voltage and current sources, resistors, potentiometers, SPST and SPDT switches, lamps, fuses, LEDs, voltmeters, ammeters, wattmeters and ohmmeters (Thevenin resistance).</li>
+<li><strong>Semiconductors:</strong> diodes, Schottky and Zener diodes, NPN/PNP bipolar transistors and NMOS/PMOS MOSFETs with real part-number presets and Newton-Raphson solver.</li>
+<li><strong>Transients and oscilloscope:</strong> capacitors, inductors, wave generators, timed switches and a 4-channel oscilloscope with cursors and waveform measurements.</li>
+<li><strong>AC, three-phase and amplifiers:</strong> complex MNA phasors, impedance, active/reactive/apparent power, power triangle, Bode plots, transformers, star/delta three-phase sources and loads, operational amplifiers with gain/GBW/rails and small-signal AC analysis of amplifier stages.</li>
+<li><strong>Fault finding:</strong> hidden faults (open, short, value drift), hidden values, predict-then-measure and fault diagnosis panels.</li>
+<li><strong>63 ready-made exercises:</strong> organized by topic and embeddable in any Moodle text in sandbox or read-only mode.</li>
 <li><strong>Languages:</strong> English, Serbian Latin and Serbian Cyrillic.</li>
 </ul>
+<p><strong>The ElectroLab plugins</strong></p>
+<ul>
+<li><strong>filter_electrolab (this plugin):</strong> renders embedded circuits and provides the circuit engine, symbols, oscilloscope and AC/fault panels.</li>
+<li><strong>tiny_electrolab:</strong> TinyMCE editor button to build, configure and insert ElectroLab circuits into any Moodle page.</li>
+<li><strong>qtype_electrolab:</strong> auto-graded question type with a full PHP mirror of the simulator on the server.</li>
+</ul>
 <p><strong>Requirements</strong></p>
-<ul><li>Moodle 4.5 to 5.3.</li></ul>
-<p>Live demo: https://demo.codelabedu.com</p>
-<p>Source: https://github.com/blagojevicboban/moodle-filter_electrolab</p>
+<ul>
+<li>Moodle 4.5 to 5.3.</li>
+<li>No external server or browser plugin required.</li>
+</ul>
+<p>Source code and issue tracker: <a href="https://github.com/blagojevicboban/moodle-filter_electrolab">https://github.com/blagojevicboban/moodle-filter_electrolab</a></p>

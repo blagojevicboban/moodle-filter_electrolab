@@ -1,8 +1,16 @@
 # moodle-filter_electrolab
 
-filter_electrolab: renders and runs ElectroLab DC circuits in Moodle text. ElectroLab is the analog electronics and electrical engineering family (`filter_electrolab`, `tiny_electrolab`,
-`qtype_electrolab`). Version 0.8.0 is an alpha: DC networks with voltage and current sources, resistors, potentiometers, switches, lamps, fuses, LEDs
-and voltmeters, ammeters, wattmeters and ohmmeters, plus diodes, Zener diodes, bipolar and MOS transistors, and transients with capacitors, inductors, wave generators an oscilloscope, and AC analysis with phasors, impedance, power, Bode plots and transformers, and three-phase systems with star and delta connections, neutral current and power measurement. Operational amplifiers and small-signal AC analysis of transistor stages (amplifiers) are included. Fault finding exercises have hidden faults (open, short, value drift), hidden values, predict-then-measure and diagnosis questions.
+`filter_electrolab` renders and runs interactive ElectroLab circuits in Moodle text. ElectroLab is the analog electronics and electrical engineering plugin family (`filter_electrolab`, `tiny_electrolab`, `qtype_electrolab`).
+
+Version 1.0.0 (stable) includes 63 built-in exercises across:
+
+- DC networks: voltage and current sources, resistors, potentiometers, SPST/SPDT switches, lamps, fuses, LEDs, voltmeters, ammeters, wattmeters and ohmmeters (Thevenin resistance).
+- Semiconductors: diodes, Schottky and Zener diodes, NPN/PNP BJTs and NMOS/PMOS MOSFETs with part-number presets.
+- Transients: capacitors, inductors, wave generators, timed switches and a 4-channel oscilloscope with cursors and measurements.
+- AC analysis: complex MNA phasors, impedance, power triangle, Bode plots and transformers.
+- Three-phase systems: star and delta sources and loads, neutral current, two-wattmeter method and power factor correction.
+- Operational amplifiers and small-signal AC analysis of amplifier stages.
+- Fault finding: hidden faults (open, short, value drift) on passive, semiconductor, three-phase and op-amp parts, hidden values, predict-then-measure and diagnosis panels.
 
 Embed a circuit in any text that the filter processes:
 
@@ -11,8 +19,8 @@ Embed a circuit in any text that the filter processes:
 <div data-electrolab="1" data-mode="readonly" data-circuit='{"schema":"electrolab-v1", ...}'></div>
 ```
 
-Attributes: `data-preset` (ohms_law, voltage_divider, parallel_kcl, led_switch, pot_divider, loaded_divider, wheatstone, superposition, current_divider, staircase_switch, fuse_protection, lamp_power, max_power, thevenin), `data-circuit` (electrolab-v1 JSON),
-`data-mode` (`sandbox` or `readonly`), `data-analyzer="0"` (hide the table of voltages and currents),
-`data-presets="0"` (hide the exercise menu).
+Attributes: `data-preset` (any of the 63 preset IDs), `data-circuit` (`electrolab-v1` JSON), `data-mode` (`sandbox` or `readonly`), `data-analyzer="0"` (hide the measurement table), `data-presets="0"` (hide the exercise menu).
+
+Live demo: https://demo.codelabedu.com
 
 Development: `bash devtools/sync-electrolab.sh` from `C:\tsp` (lint, build and install into the WSL Moodle).

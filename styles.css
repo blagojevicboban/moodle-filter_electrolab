@@ -370,3 +370,27 @@
 .electrolab-scope-plot.electrolab-ac-bode {
     height: 380px;
 }
+
+@media (max-width: 768px) {
+    .electrolab-palette,
+    .electrolab-inspector {
+        flex: 1 1 100%;
+    }
+
+    .electrolab-canvas,
+    .electrolab-svg {
+        min-height: 18rem;
+    }
+
+    .electrolab-preset {
+        max-width: 100%;
+    }
+
+    .electrolab-scope-plot {
+        height: 220px;
+    }
+
+    .electrolab-scope-plot.electrolab-ac-bode {
+        height: 280px;
+    }
+}

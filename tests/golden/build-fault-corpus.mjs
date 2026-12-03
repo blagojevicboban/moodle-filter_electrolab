@@ -97,6 +97,20 @@ solve('bjt-ce-short', 'Collector and emitter shorted: the collector voltage is z
 solve('pot-wiper-open', 'The wiper of a potentiometer divider is open: the divider output is undefined and the load sees nothing', dc(
     'Pot', [V('v1'), D('rv1', 'POTENTIOMETER', {resistance: 10000, position: 0.5}, {kind: 'open', pin: 'w'}), R('r1'), GND()],
     ['v1:p>rv1:a', 'rv1:b>gnd:gnd', 'rv1:w>r1:a', 'r1:b>gnd:gnd', 'v1:n>gnd:gnd']));
+const inverting = (rin, rf, amp) => dc('Inv', [V('v1', 1), R('rin', 1000, rin), R('rf', 10000, rf), D('u1', 'OPAMP', {}, amp),
+    VM('vm1'), GND()],
+['v1:p>rin:a', 'rin:b>u1:inn', 'rf:a>u1:inn', 'rf:b>u1:out', 'u1:inp>gnd:gnd', 'v1:n>gnd:gnd', 'vm1:p>u1:out', 'vm1:n>gnd:gnd']);
+solve('opamp-healthy', 'Inverting amplifier with gain -10: 1 V in, -10 V out', inverting());
+solve('opamp-rf-open', 'The feedback resistor is open: the amplifier has no feedback and the output saturates',
+    inverting(undefined, {kind: 'open'}));
+solve('opamp-rf-drift', 'The feedback resistor drifts to 20 k: the gain doubles and the output saturates at the rail',
+    inverting(undefined, {kind: 'drift', factor: 2}));
+solve('opamp-inn-open', 'The inverting input pin of the op-amp is open: no feedback, the output saturates',
+    inverting(undefined, undefined, {kind: 'open', pin: 'inn'}));
+solve('opamp-inputs-short', 'The two inputs are shorted: the virtual earth is forced and the output stays at zero',
+    inverting(undefined, undefined, {kind: 'short', pin: 'inp', pin2: 'inn'}));
+invalid('invalid-fault-opamp-pin', 'An op-amp has no pin a', dc('Bad', [D('u1', 'OPAMP', {}, {kind: 'open', pin: 'a'}), GND()], []),
+    'bad_fault');
 invalid('invalid-fault-on-ground', 'A ground cannot have a fault', dc('Bad', [{...GND(), fault: {kind: 'open'}}, V('v1')], []),
     'bad_fault');
 invalid('invalid-short-source', 'A source cannot be shorted', dc('Bad', [D('v1', 'VOLTAGE_SOURCE', {}, {kind: 'short'}), GND()],

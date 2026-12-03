@@ -295,8 +295,25 @@ unchanged), and rejects an answer with a `fault` that the template does not have
 
 Limits. The starting circuit with its fault is sent to the browser as data (the meters need it to simulate), so a student who reads the
 page source can see the fault; the grade does not depend on the browser, but a fault-finding question is not secret against that.
-Faults on three-phase parts and on op-amps are not supported.
+Three-phase parts and op-amps accept faults too (section 12a).
 
-Golden corpus: `golden-fault`, 17 simulations and 7 invalid inputs (divider with every kind of fault, source drift and its clamp,
-open source, open LED, shorted diode, transistor with open base or shorted collector-emitter, potentiometer with open wiper);
+Golden corpus: `golden-fault`, 22 simulations and 8 invalid inputs (divider with every kind of fault, source drift and its clamp,
+open source, open LED, shorted diode, transistor with open base or shorted collector-emitter, potentiometer with open wiper,
+inverting amplifier with open or drifted feedback resistor, open input pin and shorted inputs);
 hand calculations, the transient and AC use of a fault are in `tests/golden/fault.test.mjs`.
+
+### 12a. Faults on three-phase parts and op-amps (1.0.0)
+
+Pins: OPAMP `inp`, `inn`, `out` (open default `inn`, short default `inp` to `inn`); THREE_PHASE_SOURCE and THREE_PHASE_LOAD
+`a`, `b`, `c`, `n` (open default `b`, short default `a` to `b`). The fault is applied before the three-phase macros are
+expanded, so a wire that ends on a faulty pin is moved to the open switch and the macro sees the pin as usual.
+
+- Three-phase load: `open` on a line pin removes that line (the other two phases are in series across the line voltage when there is
+  no neutral wire); `short` joins two line pins; `drift` multiplies the resistance of every phase (0.1 Ohm to 10 MOhm).
+- Three-phase source: `open` and `drift` (of `vline`, 1 V to 1000 V) only. `short` is rejected with `bad_fault`. Shorting two
+  lines of the load is allowed; if the source is an ideal star source the analysis answers `short_circuit`.
+- Op-amp: `open` on an input pin inserts the open switch `ID_open` and a leak resistor `ID_leak` of 1 GOhm from the op-amp pin to
+  the first GROUND node, so the floating input has a DC path (without it the matrix is singular); it then sits near 0 V. `open` on
+  `out` has no leak. `short` of the inputs forces them to the same potential. Drift is not defined for an op-amp.
+- The inspector offers `open`, `short` (not for sources) and `drift` (loads and sources only) with the default pin; the question
+  builder and the `diagnose` check treat these parts like any other part that can fail.

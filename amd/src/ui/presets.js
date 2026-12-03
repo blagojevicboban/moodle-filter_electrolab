@@ -462,9 +462,9 @@ Object.assign({frequency: 1591.55, out: 'v:r2', phasors: ['v:w1', 'v:r2']}, AC_S
 {frequency: 50, out: 'v:ra', phasors: ['v:s:a', 'v:s:b', 'v:s:c', 'i:s:n'], fstart: 1, fstop: 1000, perDecade: 20}),
 'three_two_wattmeter': () => build('three_two_wattmeter', [
     {id: 's', type: 'THREE_PHASE_SOURCE', label: 'G1', x: 40, y: 100, props: {vline: 400, frequency: 50, sequence: 0, delta: 0}},
-    {id: 'w1', type: 'WATTMETER', label: 'W1', x: 200, y: 20},
-    {id: 'w2', type: 'WATTMETER', label: 'W2', x: 200, y: 180},
-    {id: 'l', type: 'THREE_PHASE_LOAD', label: 'Z1', x: 400, y: 100, props: {resistance: 40, inductance: 0.1, delta: 0}},
+    {id: 'w1', type: 'WATTMETER', label: 'W1', x: 220, y: 40},
+    {id: 'w2', type: 'WATTMETER', label: 'W2', x: 220, y: 220},
+    {id: 'l', type: 'THREE_PHASE_LOAD', label: 'Z1', x: 440, y: 100, props: {resistance: 40, inductance: 0.1, delta: 0}},
     {id: 'gnd', type: 'GROUND', x: 60, y: 240},
 ], ['s:a>w1:ip', 'w1:in>l:a', 's:b>w2:ip', 'w2:in>l:b', 's:c>l:c', 'w1:vp>s:a', 'w1:vn>s:c', 'w2:vp>s:b', 'w2:vn>s:c',
     's:n>gnd:gnd'], null,

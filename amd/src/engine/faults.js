@@ -46,10 +46,13 @@ export const FAULT_PINS = {
     PMOS: ['g', 'd', 's'],
     VOLTAGE_SOURCE: ['p', 'n'],
     WAVE_SOURCE: ['p', 'n'],
+    OPAMP: ['inp', 'inn', 'out'],
+    THREE_PHASE_SOURCE: ['a', 'b', 'c', 'n'],
+    THREE_PHASE_LOAD: ['a', 'b', 'c', 'n'],
 };
 
 // Sources cannot be shorted (the solver would have a loop of ideal sources).
-const NO_SHORT = ['VOLTAGE_SOURCE', 'WAVE_SOURCE'];
+const NO_SHORT = ['VOLTAGE_SOURCE', 'WAVE_SOURCE', 'THREE_PHASE_SOURCE'];
 
 // The value a drift fault multiplies: property key and the range the result is kept in.
 export const FAULT_DRIFT = {
@@ -60,11 +63,16 @@ export const FAULT_DRIFT = {
     INDUCTOR: ['inductance', 1e-9, 100],
     VOLTAGE_SOURCE: ['voltage', 0, 100],
     WAVE_SOURCE: ['amplitude', 0, 1000],
+    THREE_PHASE_LOAD: ['resistance', 0.1, 10000000],
+    THREE_PHASE_SOURCE: ['vline', 1, 1000],
     ZENER: ['vz', 0.5, 200],
     LED: ['vf', 0.1, 10],
 };
 
 export const FAULT_FACTOR = [0.01, 100];
+
+// Resistance by which a floating op-amp input leaks to ground.
+const LEAK = 1e9;
 
 /**
  * Check the fault of one node.
@@ -119,6 +127,7 @@ export function applyFaults(circuit, propsOf) {
     const moved = new Map();
     const extra = [];
     const added = [];
+    const ground = circuit.nodes.find((n) => n.type === 'GROUND');
     const nodes = circuit.nodes.map((node) => {
         const f = node.fault;
         if (!f) {
@@ -145,6 +154,12 @@ export function applyFaults(circuit, propsOf) {
         moved.set(pin, gap + ':a');
         added.push({id: gap, type: 'SWITCH', props: {closed: 0}});
         extra.push({id: node.id + '_fault', from: gap + ':b', to: pin});
+        if (node.type === 'OPAMP' && (f.pin || pins[1]) !== 'out' && ground) {
+            // A floating input would leave the matrix without a DC path: it leaks to ground through 1 GOhm.
+            added.push({id: node.id + '_leak', type: 'RESISTOR', props: {resistance: LEAK}});
+            extra.push({id: node.id + '_leakw', from: node.id + '_leak:a', to: pin});
+            extra.push({id: node.id + '_leakg', from: node.id + '_leak:b', to: ground.id + ':gnd'});
+        }
         return node;
     });
     const wires = circuit.wires.map((w) => ({...w, from: moved.get(w.from) || w.from, to: moved.get(w.to) || w.to}));
