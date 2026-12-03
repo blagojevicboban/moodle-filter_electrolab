@@ -183,3 +183,36 @@ Verifier check `ac_measure`: `run` is `{frequency}` (expectations `{signal, meas
 Golden corpus `golden-ac` (21 cases) is compared with tolerance 1e-9 + 1e-5 relative between JavaScript and PHP;
 `tests/golden/ac.test.mjs` also checks the engine against closed forms (RC corner, series resonance, Q, coil power triangle,
 power factor correction, ideal and coupled transformer, -3 dB of the filters, bandwidth of the band-pass).
+
+## 10. Three-phase systems (phase T)
+
+`THREE_PHASE_SOURCE` and `THREE_PHASE_LOAD` are macros (`engine/three.js`, mirrored by `three_phase.php`): before every analysis
+(DC, transient, AC, sweep) they are expanded into ordinary parts and the wires that end on their pins `a b c n` are moved to the
+expanded pins. DC, scope and AC therefore need no special code; the expanded parts are `ID_a ID_b ID_c` (source in star),
+`ID_ab ID_bc ID_ca` plus winding resistors `ID_rab ...` (source in delta), `ID_ra ID_la ID_ca` (resistor, inductor and capacitor
+of a load phase in star) and `ID_rab ID_lab ID_cab` ... (delta). Expanded ids may be used as signals (`v:s_a`, `i:l_ra`).
+
+Source properties: `vline` line voltage in volts RMS (1 to 1000), `frequency`, `sequence` 0 = a-b-c (positive), 1 = a-c-b
+(negative), `delta` 0 = star, 1 = delta. Star: three sine sources of peak $\sqrt{2} U_L / \sqrt{3}$ and angles 0, -120, 120
+degrees (a-c-b: 0, 120, -120) from the phases to the neutral pin `n`; the line voltages are $U_{ab}$ at +30, $U_{bc}$ at -90 and
+$U_{ca}$ at 150 degrees (a-c-b: -30, 90, -150). Delta: three sources of peak $\sqrt{2} U_L$ between a-b, b-c and c-a with the same
+line voltages; every winding has 10 uOhm in series, otherwise the loop of ideal sources has no unique solution. The pin `n` of a
+delta source is not connected. Load properties: `resistance` (0.1 Ohm to 10 MOhm), `inductance` (H) and `capacitance` (F), 0 =
+absent, in series in every phase, and `delta`. A star load has its star point on the pin `n`; if it is not wired the star point
+floats (three-wire system, neutral displacement). A delta load ignores `n`. Unbalanced loads are built from single parts.
+
+AC results of a three-phase part `ID` are added to the tables, with the same fields as the other entries: `voltages[ID:a]` phase
+voltage (star: line to neutral pin; delta: between two lines, the phase `a` is a-b), `voltages[ID:ab|bc|ca]` line voltages,
+`currents[ID:a|b|c]` line currents (source to load direction), `currents[ID:pa|pb|pc]` phase currents, `currents[ID:n]` sum of
+the line currents (the neutral current, 0 when below $10^{-7}$ of the largest line current), `powers[ID:a|b|c]` phase powers and
+`powers[ID:total]` with $P = \sum P_k$, $Q = \sum Q_k$, $S = \sqrt{P^2 + Q^2}$ (a source reports delivered, a load absorbed
+power; values below $10^{-9} S$ are set to 0). Delta: line current $I_a = I_{ab} - I_{ca}$. Verifier signals are
+`v:ID:ab`, `i:ID:n`, `p:ID:total` and so on with the usual measures; checks refer to fixed (template) parts.
+
+Meters in an AC circuit (`isAc`) show RMS readings at the frequency of the AC panel (voltmeter, ammeter) and the active power
+(wattmeter, Aron connection with two wattmeters) instead of the DC snapshot at time zero.
+
+Golden corpus: 13 three-phase cases in `golden-ac` (11 valid, 2 invalid inputs: balanced star and delta, RL and capacitive loads, delta source, negative
+sequence, unbalanced load with and without neutral, two wattmeters, a sweep), one in `golden-tran`; closed forms in
+`tests/golden/ac.test.mjs` and `tran.test.mjs` ($U_L = \sqrt{3} U_{ph}$, $I_L = \sqrt{3} I_{ph}$ in delta, $P = \sqrt{3} U I \cos\varphi$,
+$W_1 + W_2 = P$).

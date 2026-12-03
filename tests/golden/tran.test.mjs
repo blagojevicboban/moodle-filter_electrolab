@@ -161,3 +161,13 @@ test('settings are validated', () => {
     assert.equal(validateOptions({tstop: 1, dt: 2, method: 'be', ic: 'zero'}), 'bad_tran');
     assert.equal(validateOptions({tstop: 1, dt: 1e-6}), 'too_many_steps');
 });
+
+test('three-phase source in a transient run: 326.6 V peak, the three line currents sum to zero without a neutral', () => {
+    const c = load('three-phase-star').circuit;
+    const run = runTransient(c, {tstop: 0.02, dt: 1e-4, method: 'trap', ic: 'zero'});
+    const at = (id, t) => valueAt(run.t, run.currents[id], t);
+    assert.ok(Math.abs(valueAt(run.t, run.voltages.s_a, 0.005) - 400 * Math.SQRT2 / Math.sqrt(3)) < 1e-6);
+    [0.003, 0.0071, 0.0133, 0.02].forEach((t) => {
+        assert.ok(Math.abs(at('s_a', t) + at('s_b', t) + at('s_c', t)) < 5e-6, 'sum at ' + t);
+    });
+});

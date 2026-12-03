@@ -25,7 +25,8 @@ import Templates from 'core/templates';
 import Notification from 'core/notification';
 import {Canvas} from './canvas';
 import {Scope, DYNAMIC} from './scope';
-import {AcPanel} from './acpanel';
+import {AcPanel, isAc, settingsOf as acSettings} from './acpanel';
+import {analyzeAc} from '../engine/ac';
 import {History} from './history';
 import {PRESETS, getPreset} from './presets';
 import {sizeOf, GRID} from './geometry';
@@ -33,10 +34,12 @@ import {t} from './strings';
 import {downloadSvg, downloadPng} from './exporter';
 import {validateCircuit, solveCircuit, TYPES, pinsOf, propsOf} from '../engine/dc';
 import {SEMI_TYPES, SEMI_DEFAULTS, SEMI_RANGES, SEMI_MODELS} from '../engine/semi';
+import {THREE_TYPES, THREE_DEFAULTS, THREE_RANGES} from '../engine/three';
 
 const PALETTE = [
-    {key: 'components', types: TYPES.filter((type) => !DYNAMIC.includes(type))},
+    {key: 'components', types: TYPES.filter((type) => !DYNAMIC.includes(type) && !THREE_TYPES.includes(type))},
     {key: 'dynamic', types: DYNAMIC},
+    {key: 'three', types: THREE_TYPES},
     {key: 'other', types: ['NOTE']},
 ];
 
@@ -60,6 +63,8 @@ const DEFAULTS = {
     WAVE_SOURCE: {label: 'G', props: {shape: 0, amplitude: 5, offset: 0, frequency: 1000, duty: 0.5, phase: 0}},
     SWITCH_TIMED: {label: 'S', props: {closed: 0, t1: 0.001, t2: -1}},
     TRANSFORMER: {label: 'T', props: {l1: 0.1, ratio: 1, k: 0.99, ideal: 0}},
+    THREE_PHASE_SOURCE: {label: 'G3', props: Object.assign({}, THREE_DEFAULTS.THREE_PHASE_SOURCE)},
+    THREE_PHASE_LOAD: {label: 'Z3', props: Object.assign({}, THREE_DEFAULTS.THREE_PHASE_LOAD)},
     DIODE: {label: 'D', props: Object.assign({model: '1N4148'}, SEMI_DEFAULTS.DIODE)},
     SCHOTTKY: {label: 'D', props: Object.assign({model: '1N5819'}, SEMI_DEFAULTS.SCHOTTKY, SEMI_MODELS.SCHOTTKY['1N5819'])},
     ZENER: {label: 'DZ', props: Object.assign({model: 'BZX55 5V1'}, SEMI_DEFAULTS.ZENER)},
@@ -125,6 +130,15 @@ const FIELDS = {
         {key: 't2', str: 'prop_t2', min: -1, max: 1000000, step: 'any'},
     ],
 };
+const THREE_FIELD_STRINGS = {
+    vline: 'prop_vline', frequency: 'prop_frequency', resistance: 'prop_phase_resistance', inductance: 'prop_phase_inductance',
+    capacitance: 'prop_phase_capacitance',
+};
+THREE_TYPES.forEach((type) => {
+    FIELDS[type] = Object.keys(THREE_RANGES[type]).map((key) => ({
+        key, str: THREE_FIELD_STRINGS[key], min: THREE_RANGES[type][key][0], max: THREE_RANGES[type][key][1], step: 'any',
+    }));
+});
 SEMI_TYPES.forEach((type) => {
     FIELDS[type] = SEMI_FIELDS[type].map((key) => ({
         key, str: SEMI_FIELD_STRINGS[key], min: SEMI_RANGES[type][key][0], max: SEMI_RANGES[type][key][1], step: 'any',
@@ -271,10 +285,37 @@ export class Workspace {
     }
 
     /**
+     * Solve the circuit. In an AC circuit the meters show RMS readings at the frequency of the AC panel instead of the DC
+     * snapshot at time zero.
+     *
+     * @returns {object} result of solveCircuit()
+     */
+    solve() {
+        const result = solveCircuit(this.circuit);
+        if (result.status !== 'ok' || !isAc(this.circuit)) {
+            return result;
+        }
+        const ac = analyzeAc(this.circuit, {frequency: acSettings(this.circuit).frequency});
+        if (ac.status !== 'ok') {
+            return result;
+        }
+        const out = Object.assign({}, result, {
+            voltages: Object.assign({}, result.voltages), currents: Object.assign({}, result.currents),
+            powers: Object.assign({}, result.powers),
+        });
+        this.circuit.nodes.filter((n) => ['VOLTMETER', 'AMMETER', 'WATTMETER'].includes(n.type)).forEach((n) => {
+            out.voltages[n.id] = ac.voltages[n.id].mag * Math.SQRT1_2;
+            out.currents[n.id] = ac.currents[n.id].mag * Math.SQRT1_2;
+            out.powers[n.id] = ac.powers[n.id].p;
+        });
+        return out;
+    }
+
+    /**
      * The circuit gained or lost components or wires: solve it again and redraw everything.
      */
     structureChanged() {
-        this.result = solveCircuit(this.circuit);
+        this.result = this.solve();
         this.refresh();
         this.renderInspector();
     }
@@ -400,7 +441,7 @@ export class Workspace {
         } else {
             node.props.closed = propsOf(node).closed === 1 ? 0 : 1;
         }
-        this.result = solveCircuit(this.circuit);
+        this.result = this.solve();
         this.refresh();
         this.renderInspector();
     }
@@ -893,6 +934,19 @@ export class Workspace {
                 })),
             }];
         }
+        if (THREE_TYPES.includes(node.type)) {
+            const selects = [{
+                key: 'delta', label: t('prop_connection'),
+                options: [0, 1].map((v) => ({value: v, label: t(v ? 'three_delta' : 'three_star'), selected: p.delta === v})),
+            }];
+            if (node.type === 'THREE_PHASE_SOURCE') {
+                selects.push({
+                    key: 'sequence', label: t('prop_sequence'),
+                    options: [0, 1].map((v) => ({value: v, label: t(v ? 'three_acb' : 'three_abc'), selected: p.sequence === v})),
+                });
+            }
+            return selects;
+        }
         if (node.type === 'TRANSFORMER') {
             return [{
                 key: 'ideal', label: t('prop_ideal'),
@@ -958,7 +1012,8 @@ export class Workspace {
         if (!this.result || this.result.status !== 'ok') {
             return {hasTable: false, message: this.statusText()};
         }
-        const rows = this.circuit.nodes.filter((n) => TYPES.includes(n.type) && n.type !== 'GROUND').map((n) => {
+        const shown = (n) => TYPES.includes(n.type) && n.type !== 'GROUND' && !THREE_TYPES.includes(n.type);
+        const rows = this.circuit.nodes.filter(shown).map((n) => {
             const v = this.result.voltages[n.id] || 0;
             const cur = this.result.currents[n.id] || 0;
             const {state, warn} = this.partState(n);

@@ -25,6 +25,7 @@
 import Templates from 'core/templates';
 import Notification from 'core/notification';
 import {runTransient, validateOptions, signal, measure, valueAt} from '../engine/tran';
+import {THREE_TYPES, threeProps} from '../engine/three';
 import {formatSI} from './symbols';
 import {t} from './strings';
 
@@ -42,7 +43,7 @@ const GRID_Y = 8;
  * @returns {boolean}
  */
 export function isDynamic(circuit) {
-    return circuit.nodes.some((n) => DYNAMIC.includes(n.type));
+    return circuit.nodes.some((n) => DYNAMIC.includes(n.type) || n.type === 'THREE_PHASE_SOURCE');
 }
 
 /**
@@ -55,6 +56,18 @@ export function probeOptions(circuit) {
     const out = [];
     circuit.nodes.filter((n) => !['GROUND', 'NOTE', 'OHMMETER'].includes(n.type)).forEach((n) => {
         const name = n.label || n.id;
+        if (THREE_TYPES.includes(n.type)) {
+            // Three-phase parts run as three expanded elements, one per phase (ids ID_a, ID_ra, ...).
+            const tags = threeProps(n).delta === 1 ? ['ab', 'bc', 'ca'] : ['a', 'b', 'c'];
+            tags.forEach((tag) => {
+                if (n.type === 'THREE_PHASE_SOURCE') {
+                    out.push({spec: 'v:' + n.id + '_' + tag, label: 'V(' + name + ' ' + tag + ')', unit: 'V'});
+                }
+                out.push({spec: 'i:' + n.id + '_' + (n.type === 'THREE_PHASE_SOURCE' ? '' : 'r') + tag,
+                    label: 'I(' + name + ' ' + tag + ')', unit: 'A'});
+            });
+            return;
+        }
         out.push({spec: 'v:' + n.id, label: 'V(' + name + ')', unit: 'V'});
         if (n.type !== 'VOLTMETER') {
             out.push({spec: 'i:' + n.id, label: 'I(' + name + ')', unit: 'A'});
@@ -71,13 +84,25 @@ export function probeOptions(circuit) {
  */
 export function settingsOf(circuit) {
     const saved = (circuit.meta && circuit.meta.tran) || {};
-    const settings = Object.assign({tstop: 0.005, dt: 5e-6, method: 'be', ic: 'zero', probes: [], vdiv: 0, tdiv: 0}, saved);
+    const defaults = {tstop: 0.005, dt: 5e-6, method: 'be', ic: 'zero', probes: [], vdiv: 0, tdiv: 0};
+    const three = circuit.nodes.find((n) => n.type === 'THREE_PHASE_SOURCE');
+    if (three) {
+        // Two periods of the supply, 200 steps per period.
+        const f = threeProps(three).frequency;
+        Object.assign(defaults, {tstop: 2 / f, dt: 1 / (200 * f), method: 'trap'});
+    }
+    const settings = Object.assign(defaults, saved);
     const known = probeOptions(circuit).map((o) => o.spec);
     settings.probes = settings.probes.filter((s) => known.includes(s)).slice(0, MAX_PROBES);
     if (!settings.probes.length) {
         const pick = (types, kind) => circuit.nodes.filter((n) => types.includes(n.type)).map((n) => kind + ':' + n.id);
         settings.probes = [...pick(['WAVE_SOURCE'], 'v'), ...pick(['CAPACITOR'], 'v'), ...pick(['INDUCTOR'], 'i')]
             .slice(0, MAX_PROBES);
+        const sources = circuit.nodes.filter((n) => n.type === 'THREE_PHASE_SOURCE').map((n) => 'v:' + n.id + '_');
+        const three = known.filter((s) => /^v:[^:]+_(a|b|c|ab|bc|ca)$/.test(s) && sources.some((prefix) => s.startsWith(prefix)));
+        if (three.length) {
+            settings.probes = three.slice(0, MAX_PROBES);
+        }
     }
     return settings;
 }

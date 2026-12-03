@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0 (2026-12-03)
+
+- Phase T, three-phase systems: a three-phase source (line voltage RMS, frequency, phase sequence, star or delta) and a
+  symmetric three-phase load (R, L and C per phase, star or delta). Unbalanced loads are built from single parts; a missing or
+  opened neutral wire moves the star point.
+- AC panel: phase and line voltages, line and phase currents, neutral current, power per phase and total (P, Q, S, cos phi),
+  phasor diagram of the three phases (RMS values by default), power triangle of the whole system. The oscilloscope draws the
+  three phase voltages (two periods of the supply by default).
+- Meters in an AC circuit show RMS readings (voltmeter, ammeter) and active power (wattmeter), so the Aron connection with two
+  wattmeters works.
+- Five new exercises: balanced star load, delta load, unbalanced load with a neutral switch, two-wattmeter method and power factor
+  correction with a capacitor bank (46 in all).
+- Question type: `ac_measure` signals for three-phase parts (`v:ID:ab`, `i:ID:n`, `p:ID:total`, ...).
+- Golden corpus of 13 three-phase AC cases and one transient case shared by JavaScript and PHP (docs/SEMANTICS.md section 10).
+
 ## 0.5.0 (2026-12-03)
 
 - Phase C, AC circuits: complex analysis of linear circuits at one frequency (phasors with magnitude and angle, peak or RMS

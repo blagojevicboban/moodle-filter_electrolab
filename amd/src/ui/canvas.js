@@ -428,6 +428,8 @@ export class Canvas {
             FUSE: 'drawFuse',
             WATTMETER: 'drawWattmeter',
             TRANSFORMER: 'drawTransformer',
+            THREE_PHASE_SOURCE: 'drawThreeSource',
+            THREE_PHASE_LOAD: 'drawThreeLoad',
         };
         if (SEMI_TYPES.includes(node.type)) {
             this.drawSemi(g, node, w, h, res);
@@ -600,6 +602,61 @@ export class Canvas {
         svgEl('circle', {'cx': 68, 'cy': 26, 'r': 2.5, 'class': 'electrolab-dc-dot'}, g);
         svgEl('rect', {'x': 20, 'y': 8, 'width': 40, 'height': 64, 'fill': 'transparent'}, g);
         this.text(g, 40, h + 12, Number(p.ratio) + ':1', 'electrolab-dc-readout');
+    }
+
+    /**
+     * Draw a three-phase source: a circle with the symbol of its connection, lines a, b, c on the right and the neutral below.
+     *
+     * @param {object} c drawing context {g, node, h, p, stroke}
+     */
+    drawThreeSource(c) {
+        const {g, h, p, stroke} = c;
+        stroke('M56,20 H80 M64,40 H80 M56,60 H80 M40,68 V80');
+        svgEl('circle', {'cx': 36, 'cy': 40, 'r': 28, 'class': 'electrolab-body'}, g);
+        this.text(g, 36, 36, '3~', 'electrolab-dc-readout');
+        this.drawConnection(g, 36, 56, p.delta === 1);
+        this.text(g, 72, 16, 'a', 'electrolab-dc-readout');
+        this.text(g, 72, 36, 'b', 'electrolab-dc-readout');
+        this.text(g, 72, 56, 'c', 'electrolab-dc-readout');
+        this.text(g, 40, h + 12, formatSI(p.vline, 'V') + ' ' + formatSI(p.frequency, 'Hz'), 'electrolab-dc-readout');
+    }
+
+    /**
+     * Draw a three-phase load: a box with the symbol of its connection, lines a, b, c on the left and the neutral below.
+     *
+     * @param {object} c drawing context {g, node, h, p, stroke}
+     */
+    drawThreeLoad(c) {
+        const {g, h, p, stroke} = c;
+        stroke('M0,20 H20 M0,40 H20 M0,60 H20 M40,72 V80');
+        svgEl('rect', {'x': 20, 'y': 8, 'width': 44, 'height': 64, 'rx': 3, 'class': 'electrolab-body'}, g);
+        this.text(g, 42, 28, '3~', 'electrolab-dc-readout');
+        this.drawConnection(g, 42, 50, p.delta === 1);
+        this.text(g, 12, 16, 'a', 'electrolab-dc-readout');
+        this.text(g, 12, 36, 'b', 'electrolab-dc-readout');
+        this.text(g, 12, 56, 'c', 'electrolab-dc-readout');
+        const parts = [formatSI(p.resistance, 'Ω')];
+        if (p.inductance > 0) {
+            parts.push(formatSI(p.inductance, 'H'));
+        }
+        if (p.capacitance > 0) {
+            parts.push(formatSI(p.capacitance, 'F'));
+        }
+        this.text(g, 40, h + 12, parts.join(' '), 'electrolab-dc-readout');
+    }
+
+    /**
+     * Small symbol of a star (three lines from a point) or a delta (a triangle).
+     *
+     * @param {Element} g node group
+     * @param {number} x centre x
+     * @param {number} y centre y
+     * @param {boolean} delta true for a triangle
+     */
+    drawConnection(g, x, y, delta) {
+        const star = `M${x},${y} V${y + 8} M${x},${y} L${x - 7},${y - 6} M${x},${y} L${x + 7},${y - 6}`;
+        const triangle = `M${x - 8},${y + 7} H${x + 8} L${x},${y - 7} Z`;
+        svgEl('path', {'d': delta ? triangle : star, 'class': 'electrolab-dc-stroke'}, g);
     }
 
     /**

@@ -23,6 +23,7 @@
  */
 
 import {validateCircuit, prepare, propsOf} from './dc';
+import {expandThree} from './three';
 
 export const MAX_POINTS = 2000;
 export const F_MIN = 0.001;
@@ -33,6 +34,8 @@ const PIVOT_EPS = 1e-30;
 const ONE_OVER_SQRT2 = Math.SQRT1_2;
 // Parts that cannot be linearised without an operating point (small-signal models come with the amplifier phase).
 const NONLINEAR = ['LED', 'DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS'];
+// Line pairs of the line voltages of a three-phase part.
+const SIDES_AB = [['a', 'b'], ['b', 'c'], ['c', 'a']];
 // Parts that carry a branch current row, with the pins of their first current.
 const BRANCH_PINS = {
     VOLTAGE_SOURCE: ['p', 'n'], WAVE_SOURCE: ['p', 'n'], AMMETER: ['p', 'n'], WATTMETER: ['ip', 'in'],
@@ -336,6 +339,19 @@ function solveAt(circuit, setup, freq) {
 }
 
 /**
+ * Power quantities from a complex power.
+ *
+ * @param {number[]} s [P, Q] active and reactive power in watts and vars
+ * @returns {{p: number, q: number, s: number, pf: number}}
+ */
+function powerOf(s) {
+    const apparent = Math.hypot(s[0], s[1]);
+    // Solver noise (a billionth of the apparent power) is dropped so that balanced systems show exactly zero reactive power.
+    const clean = (x) => (Math.abs(x) < 1e-9 * apparent ? 0 : x);
+    return {p: sig9(clean(s[0])), q: sig9(clean(s[1])), s: sig9(apparent), pf: apparent < 1e-15 ? 1 : round9(s[0] / apparent)};
+}
+
+/**
  * Whether the source phasors of the circuit are all sine waves.
  *
  * @param {object} circuit validated circuit
@@ -445,19 +461,69 @@ function readAll(circuit, setup, freq, sol) {
 }
 
 /**
+ * Add the line and phase quantities of the three-phase parts to the result tables. Keys are `ID:a` (phase voltage, line
+ * current, phase power), `ID:ab` (line voltage), `ID:pa` (phase current) and `ID:n` (neutral current) or `ID:total`.
+ *
+ * @param {object[]} parts descriptions of the expanded parts (id, kind, delta, tags, map) from expandThree()
+ * @param {object} res result of the analysis: voltages, currents, powers and pinVoltages are extended in place
+ */
+function addThreePhase(parts, res) {
+    const cplx = (ph) => [ph.re, ph.im];
+    const zero = [0, 0];
+    const sub = (x, y) => [x[0] - y[0], x[1] - y[1]];
+    const add = (x, y) => [x[0] + y[0], x[1] + y[1]];
+    parts.forEach(({id, kind, delta, tags, map}) => {
+        const pin = (line) => cplx(res.pinVoltages[map[line]]);
+        const names = ['a', 'b', 'c'];
+        // Voltage across and current through every phase element or winding (current from the first pin to the second pin).
+        const phaseV = [];
+        const phaseI = [];
+        const phaseS = [];
+        tags.forEach((tag, k) => {
+            if (kind === 'source') {
+                phaseV.push(delta ? sub(pin(names[k]), pin(names[(k + 1) % 3])) : sub(pin(names[k]), pin('n')));
+                phaseI.push(cplx(res.currents[id + '_' + tag]));
+                phaseS.push([res.powers[id + '_' + tag].p, res.powers[id + '_' + tag].q]);
+            } else {
+                const elems = ['r', 'l', 'c'].map((t) => id + '_' + t + tag).filter((eid) => res.currents[eid]);
+                phaseV.push(delta ? sub(pin(names[k]), pin(names[(k + 1) % 3])) : sub(pin(names[k]), pin('n')));
+                phaseI.push(cplx(res.currents[elems[0]]));
+                phaseS.push(elems.reduce((acc, eid) => [acc[0] + res.powers[eid].p, acc[1] + res.powers[eid].q], [0, 0]));
+            }
+        });
+        // Line current from the source side into the lines: the source delivers, the load absorbs the same direction.
+        const lineI = names.map((nm, k) => (delta ? sub(phaseI[k], phaseI[(k + 2) % 3]) : phaseI[k]));
+        const lineV = SIDES_AB.map(([x, y]) => sub(pin(x), pin(y)));
+        names.forEach((nm, k) => {
+            res.voltages[id + ':' + nm] = phasor(...phaseV[k]);
+            res.currents[id + ':' + nm] = phasor(...lineI[k]);
+            res.currents[id + ':p' + nm] = phasor(...phaseI[k]);
+            res.voltages[id + ':' + SIDES_AB[k].join('')] = phasor(...lineV[k]);
+            res.powers[id + ':' + nm] = powerOf(phaseS[k]);
+        });
+        // The neutral current is the sum of the line currents; solver noise below 1e-7 of the largest line current is dropped.
+        const neutral = lineI.reduce(add, zero);
+        const biggest = Math.max(...lineI.map((x) => Math.hypot(...x)));
+        res.currents[id + ':n'] = Math.hypot(...neutral) < 1e-7 * biggest ? phasor(0, 0) : phasor(...neutral);
+        res.powers[id + ':total'] = powerOf(phaseS.reduce(add, zero));
+    });
+}
+
+/**
  * Analyse a circuit at one frequency.
  *
- * @param {object} circuit circuit (electrolab-v1)
+ * @param {object} input circuit (electrolab-v1)
  * @param {{frequency: number}} opts analysis settings
  * @returns {object} {status, frequency, voltages, currents, impedances, powers, pinVoltages}
  */
-export function analyzeAc(circuit, opts) {
+export function analyzeAc(input, opts) {
     const empty = (status) => ({status, frequency: opts ? opts.frequency : 0, voltages: {}, currents: {}, impedances: {},
         powers: {}, pinVoltages: {}});
-    const error = validateCircuit(circuit) || validateOptions({type: 'point', ...opts});
+    const error = validateCircuit(input) || validateOptions({type: 'point', ...opts});
     if (error) {
         return {...empty('invalid'), error};
     }
+    const circuit = expandThree(input);
     if (circuit.nodes.some((n) => NONLINEAR.includes(n.type))) {
         return {...empty('invalid'), error: 'nonlinear_ac'};
     }
@@ -472,14 +538,19 @@ export function analyzeAc(circuit, opts) {
     if (!sol) {
         return empty('short_circuit');
     }
-    return {...empty('ok'), ...readAll(circuit, setup, opts.frequency, sol)};
+    const res = {...empty('ok'), ...readAll(circuit, setup, opts.frequency, sol)};
+    if (circuit.meta && circuit.meta.three) {
+        addThreePhase(circuit.meta.three, res);
+    }
+    return res;
 }
 
 /**
  * Phasor [re, im] of a signal specification, from a full result.
  *
  * @param {object} res result of analyzeAc
- * @param {string} spec v:ID (voltage across a part), i:ID (current), n:ID:PIN (pin potential), v:ID:s (secondary of a transformer)
+ * @param {string} spec v:ID (voltage across a part), i:ID (current), n:ID:PIN (pin potential), v:ID:s (secondary of a
+ *     transformer), v:ID:ab / i:ID:pa / i:ID:n (three-phase parts)
  * @returns {object|null} phasor or null when unknown
  */
 export function phasorOf(res, spec) {
@@ -488,7 +559,7 @@ export function phasorOf(res, spec) {
         return res.pinVoltages[id + ':' + pin] || null;
     }
     const table = {v: res.voltages, i: res.currents}[kind];
-    const key = pin === 's' ? id + ':s' : id;
+    const key = pin ? id + ':' + pin : id;
     return table && table[key] ? table[key] : null;
 }
 
@@ -533,16 +604,17 @@ function levelCrossings(f, g, level) {
  * Frequency sweep: gain and phase of an output signal relative to a reference (default: the first AC source), Bode data,
  * -3 dB frequencies, resonance peak, bandwidth and quality factor.
  *
- * @param {object} circuit circuit
+ * @param {object} input circuit
  * @param {{fstart: number, fstop: number, perDecade: number, out: string, ref: string}} opts sweep settings
  * @returns {object} {status, f, gain, db, phase, cutoffs, peak, bandwidth, q}
  */
-export function sweepAc(circuit, opts) {
+export function sweepAc(input, opts) {
     const base = {status: 'invalid', f: [], gain: [], db: [], phase: [], cutoffs: [], peak: null, bandwidth: null, q: null};
-    const error = validateCircuit(circuit) || validateOptions({...opts, type: 'sweep'});
+    const error = validateCircuit(input) || validateOptions({...opts, type: 'sweep'});
     if (error) {
         return {...base, error};
     }
+    const circuit = expandThree(input);
     if (circuit.nodes.some((n) => NONLINEAR.includes(n.type))) {
         return {...base, error: 'nonlinear_ac'};
     }
@@ -567,6 +639,9 @@ export function sweepAc(circuit, opts) {
             return {...base, status: 'short_circuit', f: freqs};
         }
         const res = readAll(circuit, setup, freq, sol);
+        if (circuit.meta && circuit.meta.three) {
+            addThreePhase(circuit.meta.three, res);
+        }
         const num = phasorOf(res, opts.out);
         const den = phasorOf(res, ref);
         if (!num || !den || den.mag < 1e-15) {

@@ -138,6 +138,12 @@ invalid('invalid-capacitance', 'A capacitance above 1 F is rejected', circuit('B
 invalid('invalid-wave-shape', 'A wave shape 7 is rejected', circuit('Bad', [W('v1', {shape: 7}), GND()], []),
     {tstop: 0.001, dt: 1e-5, method: 'be', ic: 'zero'}, 'bad_prop');
 
+tran('three-phase-star', 'A 400 V three-phase source on a balanced 100 Ohm star load: phase a peaks at 326.6 V after a quarter period and the three currents sum to zero',
+    circuit('Three-phase', [{id: 's', type: 'THREE_PHASE_SOURCE', label: 'S', props: {}},
+        {id: 'l', type: 'THREE_PHASE_LOAD', label: 'L', props: {inductance: 0.05}}, GND()],
+    ['s:a>l:a', 's:b>l:b', 's:c>l:c', 's:n>gnd:gnd']),
+    {tstop: 0.04, dt: 1e-4, method: 'trap', ic: 'zero', at: [0.005, 0.01, 0.02, 0.04]});
+
 fs.mkdirSync(OUT, {recursive: true});
 for (const old of fs.readdirSync(OUT).filter((f) => f.endsWith('.json'))) {
     fs.unlinkSync(OUT + '/' + old);

@@ -23,6 +23,7 @@
  */
 
 import {validateCircuit, prepare, newStates, settle, collect, propsOf} from './dc';
+import {expandThree} from './three';
 
 export const MAX_STEPS = 20000;
 const START_FRACTION = 1e-6;
@@ -103,16 +104,17 @@ function advance(tran, res, circuit) {
 /**
  * Run a transient analysis.
  *
- * @param {object} circuit circuit (electrolab-v1)
+ * @param {object} input circuit (electrolab-v1)
  * @param {{tstop: number, dt: number, method: string, ic: string}} opts run settings
  * @returns {object} {status, t, voltages, currents, powers, net, netOfPin, final, failedAt}; each series is an array per time point
  */
-export function runTransient(circuit, opts) {
+export function runTransient(input, opts) {
     const empty = (status) => ({status, t: [], voltages: {}, currents: {}, powers: {}, net: [], netOfPin: {}, 'final': null});
-    const error = validateCircuit(circuit) || validateOptions(opts);
+    const error = validateCircuit(input) || validateOptions(opts);
     if (error) {
         return {...empty('invalid'), error};
     }
+    const circuit = expandThree(input);
     const setup = prepare(circuit, true);
     if (!setup) {
         return empty('no_ground');

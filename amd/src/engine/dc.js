@@ -25,6 +25,9 @@ import {
     SEMI_TYPES, SEMI_PINS, SEMI_DEFAULTS, SEMI_RANGES, diodeEval, diodeLimit, bjtEval, bjtLimit, bjtRegion, mosEval,
     steplim,
 } from './semi';
+import {
+    THREE_TYPES, THREE_PINS, THREE_DEFAULTS, THREE_RANGES, THREE_SWITCHES, expandThree,
+} from './three';
 
 const SCHEMA = 'electrolab-v1';
 const LIMITS = {nodes: 500, wires: 1000};
@@ -44,7 +47,7 @@ const FORWARD_CURRENT = 1e-5;
 export const TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'GROUND', 'RESISTOR', 'POTENTIOMETER', 'SWITCH', 'SWITCH_SPDT', 'LAMP',
     'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', 'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE',
-    'SWITCH_TIMED', 'TRANSFORMER', ...SEMI_TYPES,
+    'SWITCH_TIMED', 'TRANSFORMER', ...SEMI_TYPES, ...THREE_TYPES,
 ];
 
 // Parts that carry a measured or source current through a branch row of the MNA matrix.
@@ -83,6 +86,7 @@ const PINS = {
     SWITCH_TIMED: ['a', 'b'],
     TRANSFORMER: ['p1', 'p2', 's1', 's2'],
     ...SEMI_PINS,
+    ...THREE_PINS,
 };
 
 /**
@@ -111,6 +115,7 @@ const DEFAULT_PROPS = {
     SWITCH_TIMED: {closed: 0, t1: 0.001, t2: -1},
     TRANSFORMER: {l1: 0.1, ratio: 1, k: 0.99, ideal: 0},
     ...SEMI_DEFAULTS,
+    ...THREE_DEFAULTS,
 };
 
 // Allowed range [min, max] of every numeric property; switch positions must be 0 or 1.
@@ -130,6 +135,7 @@ const RANGES = {
     SWITCH_TIMED: {t1: [-1, 1e6], t2: [-1, 1e6]},
     TRANSFORMER: {l1: [1e-9, 100], ratio: [0.01, 100], k: [0.01, 0.9999]},
     ...SEMI_RANGES,
+    ...THREE_RANGES,
 };
 const SWITCH_PROPS = {SWITCH: 'closed', SWITCH_SPDT: 'pos', SWITCH_TIMED: 'closed', TRANSFORMER: 'ideal'};
 const WAVE_SHAPES = ['sine', 'square', 'triangle', 'pulse'];
@@ -183,7 +189,8 @@ function checkProps(node) {
     if (node.type === 'WAVE_SOURCE' && !Number.isInteger(p.shape)) {
         return 'bad_prop';
     }
-    return sw && p[sw] !== 0 && p[sw] !== 1 ? 'bad_prop' : null;
+    const flags = (THREE_SWITCHES[node.type] || []).concat(sw ? [sw] : []);
+    return flags.some((key) => p[key] !== 0 && p[key] !== 1) ? 'bad_prop' : null;
 }
 
 /**
@@ -1146,10 +1153,11 @@ export function collect(circuit, setup, states, sol) {
 /**
  * Solve a validated DC circuit.
  *
- * @param {object} circuit validated DC circuit
+ * @param {object} input validated DC circuit
  * @returns {object} {status, voltages, currents, powers, pinVoltages, leds, lamps, fuses, resistances, semis, problem}
  */
-export function solveCircuit(circuit) {
+export function solveCircuit(input) {
+    const circuit = expandThree(input);
     const empty = (status) => ({
         status, voltages: {}, currents: {}, powers: {}, pinVoltages: {}, leds: {}, lamps: {}, fuses: {}, resistances: {},
         semis: {}, problem: '',

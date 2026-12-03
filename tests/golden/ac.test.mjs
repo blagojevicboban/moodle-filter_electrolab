@@ -152,3 +152,65 @@ test('input checks', () => {
     const nonlinear = {schema: 'electrolab-v1', nodes: [{id: 'd1', type: 'DIODE'}, {id: 'g', type: 'GROUND'}], wires: []};
     assert.equal(analyzeAc(nonlinear, {frequency: 50}).error, 'nonlinear_ac');
 });
+
+const SQRT3 = Math.sqrt(3);
+const rms = (ph) => ph.mag * Math.SQRT1_2;
+
+test('three-phase balanced star: phase voltage is the line voltage over sqrt 3, P = 3 U I cos phi', () => {
+    const c = load('three-star-rl').circuit;
+    const r = analyzeAc(c, {frequency: 50});
+    const z = Math.hypot(100, 2 * Math.PI * 50 * 0.1);
+    close(rms(r.voltages['l:ab']), 400, 1e-6, 'line voltage');
+    close(rms(r.voltages['l:a']), 400 / SQRT3, 1e-6, 'phase voltage');
+    close(rms(r.currents['l:a']), 400 / SQRT3 / z, 1e-6, 'line current');
+    close(r.currents['l:a'].mag, r.currents['l:pa'].mag, 1e-9, 'star: line current is the phase current');
+    close(r.currents['l:n'].mag, 0, 1e-9, 'no neutral current');
+    close(r.powers['l:total'].p, SQRT3 * 400 * (400 / SQRT3 / z) * (100 / z), 1e-4, 'P = sqrt 3 U I cos phi');
+    close(r.powers['s:total'].p, r.powers['l:total'].p, 1e-4, 'the source delivers what the load absorbs');
+});
+
+test('three-phase delta load: the line current is sqrt 3 times the phase current and 30 degrees behind it', () => {
+    const r = analyzeAc(load('three-delta-load').circuit, {frequency: 50});
+    close(rms(r.voltages['l:a']), 400, 1e-6, 'phase voltage equals the line voltage');
+    close(r.currents['l:a'].mag, SQRT3 * r.currents['l:pa'].mag, 1e-6, 'IL = sqrt 3 Iph');
+    close(r.currents['l:a'].deg, r.currents['l:pa'].deg - 30, 1e-4, 'angle');
+    const star = analyzeAc(load('three-star-rl').circuit, {frequency: 50});
+    close(r.powers['l:total'].p, 3 * star.powers['l:total'].p, 1e-3, 'delta draws three times the star power');
+});
+
+test('three-phase delta source gives the line voltages of the star source', () => {
+    const star = analyzeAc(load('three-star-rl').circuit, {frequency: 50});
+    const delta = analyzeAc(load('three-delta-source').circuit, {frequency: 50});
+    ['ab', 'bc', 'ca'].forEach((side) => {
+        close(delta.voltages['s:' + side].mag, star.voltages['s:' + side].mag, 1e-3, side + ' magnitude');
+        close(delta.voltages['s:' + side].deg, star.voltages['s:' + side].deg, 1e-3, side + ' angle');
+    });
+});
+
+test('three-phase line voltages are 120 degrees apart and the negative sequence reverses them', () => {
+    const r = analyzeAc(load('three-star-balanced').circuit, {frequency: 50});
+    close(r.voltages['s:ab'].deg, 30, 1e-6, 'ab');
+    close(r.voltages['s:bc'].deg, -90, 1e-6, 'bc');
+    close(r.voltages['s:ca'].deg, 150, 1e-6, 'ca');
+    const acb = analyzeAc(load('three-sequence-acb').circuit, {frequency: 50});
+    close(acb.voltages['s:ab'].deg, -30, 1e-6, 'ab in a-c-b');
+});
+
+test('three-phase unbalanced star: the neutral carries the sum, without it the star point moves', () => {
+    const r = analyzeAc(load('three-unbalanced-neutral').circuit, {frequency: 50});
+    const va = 400 / SQRT3 * Math.SQRT2;
+    const expected = [[va, 0], [va * Math.cos(-2 * Math.PI / 3), va * Math.sin(-2 * Math.PI / 3)],
+        [va * Math.cos(2 * Math.PI / 3), va * Math.sin(2 * Math.PI / 3)]].map((v, k) => [v[0] / [50, 100, 200][k], v[1] / [50, 100, 200][k]])
+        .reduce((a, b) => [a[0] + b[0], a[1] + b[1]]);
+    close(r.currents['s:n'].re, expected[0], 1e-6, 'neutral re');
+    close(r.currents['s:n'].im, expected[1], 1e-6, 'neutral im');
+    close(r.powers['s:total'].p, 230.9401 ** 2 * (1 / 50 + 1 / 100 + 1 / 200), 0.1, 'P with the neutral');
+    const open = analyzeAc(load('three-unbalanced-no-neutral').circuit, {frequency: 50});
+    close(open.currents['s:n'].mag, 0, 1e-9, 'no neutral wire, no neutral current');
+    assert.ok(open.powers['s:total'].p < 1700, 'lower power without the neutral');
+});
+
+test('two-wattmeter method: W1 + W2 is the total power of a balanced load', () => {
+    const r = analyzeAc(load('three-two-wattmeter').circuit, {frequency: 50});
+    close(r.powers.w1.p + r.powers.w2.p, r.powers['l:total'].p, 1e-4, 'sum');
+});

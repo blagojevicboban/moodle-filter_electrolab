@@ -398,6 +398,44 @@ Object.assign({frequency: 1591.55, out: 'v:r2', phasors: ['v:w1', 'v:r2']}, AC_S
 ], ['w1:p>r1:a', 'r1:b>l1:a', 'l1:b>w1:n', 'w1:p>c1:a', 'c1:b>w1:n', 'w1:n>gnd:gnd'],
 {tstop: 0.06, dt: 5e-5, method: 'trap', ic: 'zero', probes: ['v:w1', 'i:w1']},
 {frequency: 50, out: 'v:l1', phasors: ['v:w1', 'i:w1', 'i:l1', 'i:c1'], fstart: 1, fstop: 1000, perDecade: 40}),
+'three_star_balanced': () => build('three_star_balanced', [
+    {id: 's', type: 'THREE_PHASE_SOURCE', label: 'G1', x: 40, y: 100, props: {vline: 400, frequency: 50, sequence: 0, delta: 0}},
+    {id: 'l', type: 'THREE_PHASE_LOAD', label: 'Z1', x: 360, y: 100, props: {resistance: 100, delta: 0}},
+    {id: 'gnd', type: 'GROUND', x: 60, y: 240},
+], ['s:a>l:a', 's:b>l:b', 's:c>l:c', 's:n>l:n', 's:n>gnd:gnd'], null,
+{frequency: 50, out: 'v:l:a', phasors: ['v:s:a', 'v:s:b', 'v:s:c', 'i:s:a'], fstart: 1, fstop: 1000, perDecade: 20}),
+'three_delta_load': () => build('three_delta_load', [
+    {id: 's', type: 'THREE_PHASE_SOURCE', label: 'G1', x: 40, y: 100, props: {vline: 400, frequency: 50, sequence: 0, delta: 0}},
+    {id: 'l', type: 'THREE_PHASE_LOAD', label: 'Z1', x: 360, y: 100, props: {resistance: 100, inductance: 0.1, delta: 1}},
+    {id: 'gnd', type: 'GROUND', x: 60, y: 240},
+], ['s:a>l:a', 's:b>l:b', 's:c>l:c', 's:n>gnd:gnd'], null,
+{frequency: 50, out: 'v:l:a', phasors: ['v:l:a', 'i:l:pa', 'i:l:a', 'v:l:bc'], fstart: 1, fstop: 1000, perDecade: 20}),
+'three_unbalanced': () => build('three_unbalanced', [
+    {id: 's', type: 'THREE_PHASE_SOURCE', label: 'G1', x: 40, y: 100, props: {vline: 400, frequency: 50, sequence: 0, delta: 0}},
+    {id: 'ra', type: 'RESISTOR', label: 'Ra', x: 280, y: 60, props: {resistance: 50}},
+    {id: 'rb', type: 'RESISTOR', label: 'Rb', x: 280, y: 140, props: {resistance: 100}},
+    {id: 'rc', type: 'RESISTOR', label: 'Rc', x: 280, y: 220, props: {resistance: 200}},
+    {id: 'sw', type: 'SWITCH', label: 'S1', x: 300, y: 300, props: {closed: 1}},
+    {id: 'am', type: 'AMMETER', label: 'AN', x: 180, y: 300},
+    {id: 'gnd', type: 'GROUND', x: 60, y: 240},
+], ['s:a>ra:a', 's:b>rb:a', 's:c>rc:a', 'ra:b>rb:b', 'rb:b>rc:b', 'rc:b>sw:b', 'sw:a>am:n', 'am:p>s:n', 's:n>gnd:gnd'], null,
+{frequency: 50, out: 'v:ra', phasors: ['v:s:a', 'v:s:b', 'v:s:c', 'i:s:n'], fstart: 1, fstop: 1000, perDecade: 20}),
+'three_two_wattmeter': () => build('three_two_wattmeter', [
+    {id: 's', type: 'THREE_PHASE_SOURCE', label: 'G1', x: 40, y: 100, props: {vline: 400, frequency: 50, sequence: 0, delta: 0}},
+    {id: 'w1', type: 'WATTMETER', label: 'W1', x: 200, y: 20},
+    {id: 'w2', type: 'WATTMETER', label: 'W2', x: 200, y: 180},
+    {id: 'l', type: 'THREE_PHASE_LOAD', label: 'Z1', x: 400, y: 100, props: {resistance: 40, inductance: 0.1, delta: 0}},
+    {id: 'gnd', type: 'GROUND', x: 60, y: 240},
+], ['s:a>w1:ip', 'w1:in>l:a', 's:b>w2:ip', 'w2:in>l:b', 's:c>l:c', 'w1:vp>s:a', 'w1:vn>s:c', 'w2:vp>s:b', 'w2:vn>s:c',
+    's:n>gnd:gnd'], null,
+{frequency: 50, out: 'v:l:a', phasors: ['v:s:a', 'i:s:a', 'v:s:ab', 'i:s:b'], fstart: 1, fstop: 1000, perDecade: 20}),
+'three_pf_correction': () => build('three_pf_correction', [
+    {id: 's', type: 'THREE_PHASE_SOURCE', label: 'G1', x: 40, y: 100, props: {vline: 400, frequency: 50, sequence: 0, delta: 0}},
+    {id: 'l', type: 'THREE_PHASE_LOAD', label: 'Z1', x: 320, y: 20, props: {resistance: 20, inductance: 0.05, delta: 0}},
+    {id: 'lc', type: 'THREE_PHASE_LOAD', label: 'C1', x: 320, y: 200, props: {resistance: 0.1, capacitance: 0.000025, delta: 1}},
+    {id: 'gnd', type: 'GROUND', x: 60, y: 240},
+], ['s:a>l:a', 's:b>l:b', 's:c>l:c', 's:a>lc:a', 's:b>lc:b', 's:c>lc:c', 's:n>l:n', 's:n>gnd:gnd'], null,
+{frequency: 50, out: 'v:l:a', phasors: ['v:s:a', 'i:s:a', 'i:l:a', 'i:lc:a'], fstart: 1, fstop: 1000, perDecade: 20}),
 'ac_transformer': () => build('ac_transformer', [
     {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 40, y: 140, props: {shape: 0, amplitude: 10, frequency: 1000}},
     {id: 'r1', type: 'RESISTOR', label: 'R1', x: 160, y: 40, props: {resistance: 10}},
@@ -453,6 +491,11 @@ export const PRESETS = [
     {id: 'ac_coil_pf', group: 'ac'},
     {id: 'ac_pf_correction', group: 'ac'},
     {id: 'ac_transformer', group: 'ac'},
+    {id: 'three_star_balanced', group: 'three'},
+    {id: 'three_delta_load', group: 'three'},
+    {id: 'three_unbalanced', group: 'three'},
+    {id: 'three_two_wattmeter', group: 'three'},
+    {id: 'three_pf_correction', group: 'three'},
 ];
 
 /**

@@ -105,6 +105,40 @@ ac('wattmeter-ac', 'A wattmeter in an AC circuit reads the active power', circui
     [V('v1', 10), {id: 'w1', type: 'WATTMETER', label: 'W1'}, R('r1', 100), L('l1', 0.1), GND()],
     ['v1:p>w1:ip', 'w1:in>r1:a', 'r1:b>l1:a', 'l1:b>gnd:gnd', 'w1:vp>v1:p', 'w1:vn>gnd:gnd', 'v1:n>gnd:gnd']), {frequency: 100});
 
+// Three-phase: a 400 V (line, RMS) source and loads at 50 Hz.
+const SRC = (props = {}) => ({id: 's', type: 'THREE_PHASE_SOURCE', label: 'S', props});
+const LOAD = (props = {}) => ({id: 'l', type: 'THREE_PHASE_LOAD', label: 'L', props});
+const LINES = ['s:a>l:a', 's:b>l:b', 's:c>l:c', 's:n>gnd:gnd'];
+const three = (title, source, load, extra = []) => circuit(title, [source, load, GND()], LINES.concat(extra));
+ac('three-star-balanced', 'Balanced star load of 100 Ohm on a 400 V star source with the neutral wire: 2.309 A RMS per phase, no neutral current',
+    three('Star', SRC(), LOAD(), ['s:n>l:n']), {frequency: 50});
+ac('three-star-rl', 'Balanced star load R 100 Ohm and L 0.1 H without the neutral wire: cos phi 0.954, P = 3 I^2 R',
+    three('Star RL', SRC(), LOAD({inductance: 0.1})), {frequency: 50});
+ac('three-delta-load', 'The same load in delta: the phase voltage is the line voltage, the line current is sqrt 3 times the phase current, power is 3 times larger',
+    three('Delta load', SRC(), LOAD({inductance: 0.1, delta: 1})), {frequency: 50});
+ac('three-delta-source', 'A delta source (400 V line) on a star load: the same line voltages as the star source',
+    three('Delta source', SRC({delta: 1}), LOAD({inductance: 0.1})), {frequency: 50});
+ac('three-delta-delta', 'Delta source and delta load', three('Delta delta', SRC({delta: 1}), LOAD({capacitance: 0.0001, delta: 1})), {frequency: 50});
+ac('three-sequence-acb', 'Negative sequence a-c-b: the line voltage Vab leads by -30 degrees', three('ACB', SRC({sequence: 1}), LOAD({inductance: 0.05}),
+    ['s:n>l:n']), {frequency: 50});
+ac('three-capacitive-load', 'A capacitive star load (R 100 Ohm, C 50 uF): the line current leads the phase voltage',
+    three('Capacitive', SRC(), LOAD({capacitance: 0.00005})), {frequency: 50});
+const unbalanced = (neutral) => circuit('Unbalanced star', [SRC(), R('ra', 50), R('rb', 100), R('rc', 200), GND()],
+    ['s:a>ra:a', 's:b>rb:a', 's:c>rc:a', 'ra:b>rb:b', 'ra:b>rc:b', 's:n>gnd:gnd'].concat(neutral ? ['ra:b>s:n'] : []));
+ac('three-unbalanced-neutral', 'Unbalanced resistors 50, 100 and 200 Ohm with the neutral wire: every phase has 230.9 V, the neutral carries the sum',
+    unbalanced(true), {frequency: 50});
+ac('three-unbalanced-no-neutral', 'The same unbalanced resistors without the neutral wire: the star point moves and the phase voltages differ',
+    unbalanced(false), {frequency: 50});
+ac('three-two-wattmeter', 'Two-wattmeter method on a balanced inductive load: W1 + W2 is the total active power',
+    circuit('Aron', [SRC(), {id: 'w1', type: 'WATTMETER', label: 'W1'}, {id: 'w2', type: 'WATTMETER', label: 'W2'},
+        LOAD({inductance: 0.1}), GND()],
+    ['s:a>w1:ip', 'w1:in>l:a', 's:b>w2:ip', 'w2:in>l:b', 's:c>l:c', 'w1:vp>s:a', 'w1:vn>s:c', 'w2:vp>s:b', 'w2:vn>s:c', 's:n>gnd:gnd']),
+    {frequency: 50});
+invalid('invalid-three-delta', 'The connection flag of a load must be 0 or 1', circuit('Bad', [LOAD({delta: 2}), GND()], []),
+    {frequency: 50}, 'bad_prop');
+invalid('invalid-three-voltage', 'A line voltage of 5000 V is rejected', circuit('Bad', [SRC({vline: 5000}), GND()], []),
+    {frequency: 50}, 'bad_prop');
+
 sweep('sweep-rc-lowpass', 'RC low-pass sweep: -3 dB at 1591.55 Hz', rcLow,
     {fstart: 10, fstop: 1000000, perDecade: 20, out: 'v:c1', at: [10, 1000, 1591.55, 10000, 1000000]});
 sweep('sweep-cr-highpass', 'CR high-pass sweep: -3 dB at 1591.55 Hz', crHigh,
@@ -114,6 +148,8 @@ sweep('sweep-rlc-bandpass', 'Series RLC band-pass across the resistor: resonance
 sweep('sweep-rlc-resonance-peak', 'Parallel capacitor of a series RLC: the capacitor voltage peaks near resonance', rlcSeries,
     {fstart: 100, fstop: 100000, perDecade: 100, out: 'v:c1', at: [100, 1000, 1591.55, 3000, 100000]});
 
+sweep('sweep-three-phase', 'Frequency sweep of a three-phase series RLC load: the line current per phase voltage peaks at the resonance 50.3 Hz',
+    three('Sweep', SRC(), LOAD({inductance: 0.1, capacitance: 0.0001})), {fstart: 10, fstop: 1000, perDecade: 20, out: 'i:l:a', at: [10, 50, 159, 1000]});
 invalid('invalid-frequency', 'A frequency of zero is rejected', rcLow, {frequency: 0}, 'bad_ac');
 invalid('invalid-sweep-order', 'A sweep must go up in frequency', rcLow, {type: 'sweep', fstart: 1000, fstop: 10, out: 'v:c1'}, 'bad_ac');
 invalid('invalid-transformer-ratio', 'A turns ratio of 1000 is rejected', circuit('Bad', [T('t1', {ratio: 1000}), GND()], []),

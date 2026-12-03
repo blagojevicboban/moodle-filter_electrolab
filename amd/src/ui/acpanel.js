@@ -26,6 +26,7 @@ import Templates from 'core/templates';
 import Notification from 'core/notification';
 import {analyzeAc, sweepAc, phasorOf, validateOptions} from '../engine/ac';
 import {propsOf} from '../engine/dc';
+import {THREE_TYPES, threeProps} from '../engine/three';
 import {formatSI} from './symbols';
 import {t} from './strings';
 
@@ -42,8 +43,9 @@ const OMEGA = 'Ω';
  * @returns {boolean}
  */
 export function isAc(circuit) {
-    return circuit.nodes.some((n) => n.type === 'WAVE_SOURCE' && propsOf(n).shape === 0) &&
-        circuit.nodes.some((n) => REACTIVE.includes(n.type)) && !circuit.nodes.some((n) => NONLINEAR.includes(n.type));
+    return (circuit.nodes.some((n) => n.type === 'WAVE_SOURCE' && propsOf(n).shape === 0) &&
+        circuit.nodes.some((n) => REACTIVE.includes(n.type)) || circuit.nodes.some((n) => n.type === 'THREE_PHASE_SOURCE')) &&
+        !circuit.nodes.some((n) => NONLINEAR.includes(n.type));
 }
 
 /**
@@ -56,6 +58,13 @@ export function signalOptions(circuit) {
     const out = [];
     circuit.nodes.filter((n) => !['GROUND', 'NOTE', 'OHMMETER'].includes(n.type)).forEach((n) => {
         const name = n.label || n.id;
+        if (THREE_TYPES.includes(n.type)) {
+            const add = (kind, tag, label, unit) => out.push({spec: kind + ':' + n.id + ':' + tag, label, unit});
+            ['ab', 'bc', 'ca'].forEach((side) => add('v', side, 'V(' + name + ' ' + side + ')', 'V'));
+            ['a', 'b', 'c'].forEach((tag) => add('v', tag, 'V(' + name + ' ' + tag + ' phase)', 'V'));
+            ['a', 'b', 'c', 'n'].forEach((tag) => add('i', tag, 'I(' + name + ' ' + tag + ')', 'A'));
+            return;
+        }
         out.push({spec: 'v:' + n.id, label: 'V(' + name + ')', unit: 'V'});
         if (n.type === 'TRANSFORMER') {
             out.push({spec: 'v:' + n.id + ':s', label: 'V(' + name + ' sec)', unit: 'V'});
@@ -79,20 +88,29 @@ export function signalOptions(circuit) {
 export function settingsOf(circuit) {
     const saved = (circuit.meta && circuit.meta.ac) || {};
     const source = circuit.nodes.find((n) => n.type === 'WAVE_SOURCE');
+    const three = circuit.nodes.find((n) => n.type === 'THREE_PHASE_SOURCE');
     const known = signalOptions(circuit);
+    let frequency = source ? propsOf(source).frequency : 1000;
+    if (three) {
+        frequency = threeProps(three).frequency;
+    }
     const settings = Object.assign({
-        frequency: source ? propsOf(source).frequency : 1000, rms: false, fstart: 10, fstop: 1e6, perDecade: 20, out: '',
+        frequency, rms: !!three, fstart: 10, fstop: 1e6, perDecade: 20, out: '',
         phasors: [],
     }, saved);
     const specs = known.map((o) => o.spec);
     settings.phasors = settings.phasors.filter((s) => specs.includes(s)).slice(0, MAX_PHASORS);
+    if (!settings.phasors.length && three) {
+        // The classic diagram: the three phase voltages and the current of phase a.
+        settings.phasors = ['v:' + three.id + ':a', 'v:' + three.id + ':b', 'v:' + three.id + ':c', 'i:' + three.id + ':a'];
+    }
     if (!settings.phasors.length) {
         settings.phasors = known.filter((o) => o.spec.startsWith('v:') && !o.spec.endsWith(':s')).map((o) => o.spec)
             .slice(0, MAX_PHASORS);
     }
     if (!specs.includes(settings.out)) {
         const part = circuit.nodes.find((n) => ['CAPACITOR', 'RESISTOR'].includes(n.type)) || circuit.nodes[0];
-        settings.out = 'v:' + part.id;
+        settings.out = specs.includes('v:' + part.id) ? 'v:' + part.id : specs[0];
     }
     return settings;
 }
@@ -284,6 +302,10 @@ export class AcPanel {
         const k = this.scale();
         if (this.point && this.point.status === 'ok') {
             this.circuit.nodes.forEach((n) => {
+                if (THREE_TYPES.includes(n.type)) {
+                    rows.push(...this.threeRows(n, k));
+                    return;
+                }
                 const v = this.point.voltages[n.id];
                 const i = this.point.currents[n.id];
                 if (!v || !i) {
@@ -311,6 +333,40 @@ export class AcPanel {
         } catch (e) {
             Notification.exception(e);
         }
+    }
+
+    /**
+     * Table rows of a three-phase part: every phase (phase voltage, line current, phase power), the line voltages, the
+     * neutral current and the total power.
+     *
+     * @param {object} n three-phase node
+     * @param {number} k scale of the phasor magnitudes (1 for peak, 1 / sqrt 2 for RMS)
+     * @returns {object[]} rows of the table
+     */
+    threeRows(n, k) {
+        const name = n.label || n.id;
+        const {voltages, currents, powers} = this.point;
+        const phasor = (ph, unit) => (ph ? formatSI(ph.mag * k, unit) + ' ∠ ' + formatDeg(ph.deg) : '');
+        const power = (pw) => ({
+            p: formatSI(pw.p, 'W'), q: formatSI(pw.q, 'var'), s: formatSI(pw.s, 'VA'),
+            pf: pw.s > 1e-15 ? Number(pw.pf.toFixed(3)) + this.phaseWord(pw.q) : '',
+        });
+        const blank = {voltage: '', current: '', impedance: '', p: '', q: '', s: '', pf: ''};
+        const rows = [];
+        ['a', 'b', 'c'].forEach((tag) => {
+            const pw = powers[n.id + ':' + tag];
+            rows.push(Object.assign({}, blank, {
+                label: name + ' ' + tag, voltage: phasor(voltages[n.id + ':' + tag], 'V'),
+                current: phasor(currents[n.id + ':' + tag], 'A'),
+            }, pw ? power(pw) : {}));
+        });
+        ['ab', 'bc', 'ca'].forEach((side) => {
+            rows.push(Object.assign({}, blank, {label: name + ' ' + side, voltage: phasor(voltages[n.id + ':' + side], 'V')}));
+        });
+        rows.push(Object.assign({}, blank, {label: name + ' ' + t('three_neutral'), current: phasor(currents[n.id + ':n'], 'A')}));
+        const total = powers[n.id + ':total'];
+        rows.push(Object.assign({}, blank, {label: name + ' ' + t('three_total')}, total ? power(total) : {}));
+        return rows;
     }
 
     /**
@@ -424,8 +480,12 @@ export class AcPanel {
             return;
         }
         const {ctx, width, height, ink} = prepareCanvas(canvas, 180);
-        const source = this.circuit.nodes.find((n) => n.type === 'WAVE_SOURCE');
-        const pw = this.point && this.point.status === 'ok' && source ? this.point.powers[source.id] : null;
+        const source = this.circuit.nodes.find((n) => n.type === 'WAVE_SOURCE' || n.type === 'THREE_PHASE_SOURCE');
+        let key = source ? source.id : '';
+        if (source && source.type === 'THREE_PHASE_SOURCE') {
+            key += ':total';
+        }
+        const pw = this.point && this.point.status === 'ok' && source ? this.point.powers[key] : null;
         if (!pw || pw.s < 1e-15) {
             return;
         }
