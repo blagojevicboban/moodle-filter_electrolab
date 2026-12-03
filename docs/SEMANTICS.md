@@ -252,3 +252,51 @@ Golden corpus: 13 DC cases and 3 invalid inputs in `golden-semi`, 4 cases in `go
 follower, ideal follower) and 8 in `golden-ac` (inverting and non-inverting sweeps, open-loop corner, common emitter with and without
 the emitter capacitor, diode dynamic resistance, MOSFET common source); closed forms in `tests/golden/opamp.test.mjs`
 (inverting and non-inverting gain, finite-gain formula, saturation, Schmitt thresholds, integrator slope).
+
+## 12. Fault injection, hidden values, prediction and diagnosis (phase E)
+
+A node may carry `fault` and `hidden`; `circuit.meta` may carry `predict` and `diagnose` (the starting circuit of a question) and
+`predictions` and `diagnosis` (the answer of a student).
+
+Fault. `fault: {kind: 'open' | 'short' | 'drift', pin?, pin2?, factor?}`. It is applied by `applyFaults()` (JS) and `faults::apply()`
+(PHP) on a copy of the circuit before the three-phase macros are expanded, so every analysis (DC, transient, AC, bias point) sees it.
+The `fault` key stays in the nodes, the drawing of a student does not mark it (a question author sees a dashed outline and the text
+"Fault: ...").
+
+- `open`: a two-terminal part (resistor, lamp, fuse, switch, LED, diode, Schottky, Zener, capacitor, inductor) becomes an open switch
+  on the same pins (the second pin of a diode, LED or Zener is `k`, which is renamed to `b`). Any other part (potentiometer, bipolar and
+  MOS transistors, sources) gets an open switch `ID_open` between the pin and the wires that end on it; the pin is the second pin
+  of the part unless `pin` is given. The terminals therefore stay on the board net, and a meter wired to them reads the voltage
+  across the broken part. The results of an analysis then contain the extra id `ID_open` for a part of the second kind.
+- `short`: a wire `ID_fault` joins `pin` (default the first pin) and `pin2` (default the next pin that is not `pin`). Not allowed for
+  VOLTAGE_SOURCE and WAVE_SOURCE (a loop of ideal sources).
+- `drift`: the main value is multiplied by `factor` (0.01 to 100) and kept inside the range of the property. Values: resistance of
+  resistor, potentiometer and lamp; capacitance; inductance; voltage of a source; amplitude of a wave source; `vz` of a Zener; `vf` of
+  an LED. Not allowed for other parts.
+- Validation error `bad_fault`: unknown kind, a type that cannot have this fault, unknown pin, `pin2` equal to `pin`, factor outside the
+  range or not a number. One fault per node.
+
+Hidden values. `hidden: true` shows a question mark instead of the value on the drawing and removes the value fields of the
+inspector for a student; a question author always sees them. The editor locks a hidden part. Meters and the analysis table still show
+what a measurement gives.
+
+Prediction. `meta.predict = [{id, label, node, metric, unit}]` with metric voltage, current, power, resistance or pin_voltage. The
+student enters `meta.predictions[id]` (a number) and may press Compare, which shows the simulation of the current circuit and
+the difference in percent. The check `predict` (qtype) grades the estimates against the server's own simulation of the answer circuit
+(default tolerance 5 percent); the expected value is never stored in the question.
+
+Diagnosis. `meta.diagnose = {parts?: [ids]}` shows two selects, the part and the kind (`open`, `short`, `high`, `low`). The student's
+choice is `meta.diagnosis = {part, kind}`. A drift factor above 1 is `high`, below 1 is `low`. The check `diagnose` needs exactly one
+part with a fault in the starting circuit; the right part with the right kind scores 1, the right part with a wrong kind scores 0.5
+when the check has `partial`.
+
+Integrity. The verifier treats a template part with `fault` or `hidden` like a locked part (type, properties and fault must be
+unchanged), and rejects an answer with a `fault` that the template does not have for the same id (`error_fault_forged`).
+
+Limits. The starting circuit with its fault is sent to the browser as data (the meters need it to simulate), so a student who reads the
+page source can see the fault; the grade does not depend on the browser, but a fault-finding question is not secret against that.
+Faults on three-phase parts and on op-amps are not supported.
+
+Golden corpus: `golden-fault`, 17 simulations and 7 invalid inputs (divider with every kind of fault, source drift and its clamp,
+open source, open LED, shorted diode, transistor with open base or shorted collector-emitter, potentiometer with open wiper);
+hand calculations, the transient and AC use of a fault are in `tests/golden/fault.test.mjs`.

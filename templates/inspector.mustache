@@ -41,6 +41,10 @@
             "canEdit": true,
             "lockable": false,
             "hasLabel": true,
+            "hiddenNote": false,
+            "hidden": false,
+            "canHide": false,
+            "fault": null,
             "fields": [
                 {"key": "resistance", "label": "Resistance", "min": 0.1, "max": 10000000, "step": 10, "value": 1000}
             ],
@@ -86,6 +90,27 @@
     <span>{{#str}} prop_locked, filter_electrolab {{/str}}</span>
 </label>
 {{/lockable}}
+{{#canHide}}
+<label class="electrolab-field electrolab-check">
+    <input type="checkbox" data-action="prop-hidden" {{#hidden}}checked{{/hidden}}>
+    <span>{{#str}} prop_hidden, filter_electrolab {{/str}}</span>
+</label>
+{{/canHide}}
+{{#hiddenNote}}<p class="text-muted">{{#str}} hidden_note, filter_electrolab {{/str}}</p>{{/hiddenNote}}
+{{#fault}}
+<label class="electrolab-field">
+    <span>{{#str}} fault_title, filter_electrolab {{/str}}</span>
+    <select class="custom-select custom-select-sm" data-action="fault-kind">
+        {{#options}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/options}}
+    </select>
+</label>
+{{#isDrift}}
+<label class="electrolab-field">
+    <span>{{#str}} fault_factor, filter_electrolab {{/str}}</span>
+    <input type="number" step="any" min="0.01" max="100" class="form-control form-control-sm" data-action="fault-factor" value="{{factor}}">
+</label>
+{{/isDrift}}
+{{/fault}}
 {{#hasLabel}}
 <label class="electrolab-field">
     <span>{{#str}} prop_label, filter_electrolab {{/str}}</span>

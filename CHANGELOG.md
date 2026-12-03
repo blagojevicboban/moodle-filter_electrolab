@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0 (2026-12-03)
+
+- Phase E, fault finding: a part can carry a hidden fault, open, short circuit or value drift (a factor from 0.01 to 100). The
+  fault is applied before every analysis (DC, transient, AC), so meters, the oscilloscope and the AC panel show the symptoms; the
+  drawing of a student does not mark it, the question author sees it. An open two-terminal part becomes an open switch and an open
+  pin of a transistor or potentiometer gets an open switch inside, so a meter wired to the pin still reads the voltage across the
+  broken part (docs/SEMANTICS.md section 12).
+- Hidden values: the values of a part can be hidden from students (a question mark on the drawing, no value fields in the
+  inspector); they still have to measure them.
+- Panel of a prediction question (an estimate for each quantity, then a comparison with the simulation) and of a diagnosis
+  question (the faulty part and the kind of fault).
+- Four new exercises, group Fault finding: an open part and a shorted part in a series chain, a drifted divider resistor, a
+  transistor with an open base (63 in all).
+- Golden corpus of 24 fault cases (17 simulations, 7 invalid inputs) shared by JavaScript and PHP, hand calculations in
+  tests/golden/fault.test.mjs.
+
 ## 0.7.0 (2026-12-03)
 
 - Phase D, op-amps and amplifiers: an operational amplifier (open-loop gain, gain-bandwidth product, supply rails with saturation, ideal

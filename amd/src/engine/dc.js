@@ -32,6 +32,7 @@ import {
 import {
     THREE_TYPES, THREE_PINS, THREE_DEFAULTS, THREE_RANGES, THREE_SWITCHES, expandThree,
 } from './three';
+import {applyFaults, faultValid} from './faults';
 
 const SCHEMA = 'electrolab-v1';
 const LIMITS = {nodes: 500, wires: 1000};
@@ -233,6 +234,9 @@ export function validateCircuit(circuit) {
         const propErr = checkProps(node);
         if (propErr) {
             return propErr;
+        }
+        if (!faultValid(node)) {
+            return 'bad_fault';
         }
     }
     const wireIds = new Set();
@@ -1376,13 +1380,23 @@ export function biasPoint(circuit) {
 }
 
 /**
+ * Prepare a validated circuit for an analysis: apply the faults of its parts, then expand the three-phase parts.
+ *
+ * @param {object} input validated circuit
+ * @returns {object} circuit the analyses run on
+ */
+export function expandCircuit(input) {
+    return expandThree(applyFaults(input, propsOf));
+}
+
+/**
  * Solve a validated DC circuit.
  *
  * @param {object} input validated DC circuit
  * @returns {object} {status, voltages, currents, powers, pinVoltages, leds, lamps, fuses, resistances, semis, problem}
  */
 export function solveCircuit(input) {
-    const circuit = expandThree(input);
+    const circuit = expandCircuit(input);
     const empty = (status) => ({
         status, voltages: {}, currents: {}, powers: {}, pinVoltages: {}, leds: {}, lamps: {}, fuses: {}, resistances: {},
         semis: {}, opamps: {}, problem: '',

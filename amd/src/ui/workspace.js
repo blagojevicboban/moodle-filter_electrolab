@@ -36,6 +36,7 @@ import {validateCircuit, solveCircuit, TYPES, pinsOf, propsOf} from '../engine/d
 import {SEMI_TYPES, SEMI_DEFAULTS, SEMI_RANGES, SEMI_MODELS} from '../engine/semi';
 import {THREE_TYPES, THREE_DEFAULTS, THREE_RANGES} from '../engine/three';
 import {OPAMP_TYPES, OPAMP_DEFAULTS, OPAMP_RANGES} from '../engine/opamp';
+import {FAULT_PINS, FAULT_DRIFT} from '../engine/faults';
 
 const PALETTE = [
     {
@@ -47,6 +48,12 @@ const PALETTE = [
     {key: 'three', types: THREE_TYPES},
     {key: 'other', types: ['NOTE']},
 ];
+
+// Parts that a diagnosis question can name, kinds of fault a student can choose from and the quantities of a prediction.
+const DIAGNOSE_KINDS = ['open', 'short', 'high', 'low'];
+const PREDICT_METRICS = {
+    voltage: 'voltages', current: 'currents', power: 'powers', resistance: 'resistances', 'pin_voltage': 'pinVoltages',
+};
 
 const DEFAULTS = {
     VOLTAGE_SOURCE: {label: 'V', props: {voltage: 5}},
@@ -227,7 +234,7 @@ export class Workspace {
             return;
         }
         this.regions = {};
-        ['canvas', 'inspector', 'analysis', 'scope', 'ac', 'status'].forEach((name) => {
+        ['canvas', 'inspector', 'analysis', 'scope', 'ac', 'status', 'fault'].forEach((name) => {
             this.regions[name] = this.root.querySelector(`[data-region="${name}"]`);
         });
         this.scope = this.regions.scope ? new Scope(this.regions.scope, {onSettings: (tran) => this.setTran(tran)}) : null;
@@ -247,6 +254,7 @@ export class Workspace {
         this.root.addEventListener('change', (e) => this.onChange(e));
         this.root.addEventListener('keydown', (e) => this.onKey(e));
         this.structureChanged();
+        this.renderFaultPanel();
         this.canvas.fit();
     }
 
@@ -635,6 +643,7 @@ export class Workspace {
         this.history.reset(circuit);
         this.selection = null;
         this.structureChanged();
+        this.renderFaultPanel();
         this.canvas.fit();
     }
 
@@ -699,6 +708,7 @@ export class Workspace {
             'add': () => this.addNode(button.dataset.type),
             'delete': () => this.deleteSelection(),
             'toggle-wire-lock': () => this.toggleWireLock(),
+            'predict-compare': () => this.comparePrediction(button.dataset.id),
         };
         if (actions[button.dataset.action]) {
             actions[button.dataset.action]();
@@ -744,6 +754,24 @@ export class Workspace {
                     delete node.locked;
                 }
             }, true),
+            'prop-hidden': () => node && this.lockable && this.setProp(node, () => {
+                if (field.checked) {
+                    node.hidden = true;
+                    node.locked = true;
+                } else {
+                    delete node.hidden;
+                }
+            }, true),
+            'fault-kind': () => node && this.lockable && this.setProp(node, () => this.setFault(node, value), true),
+            'fault-factor': () => node && this.lockable && node.fault && node.fault.kind === 'drift' && this.setProp(node, () => {
+                const v = Number(value);
+                if (Number.isFinite(v) && v >= 0.01 && v <= 100) {
+                    node.fault = {kind: 'drift', factor: v};
+                }
+            }, true),
+            'predict-value': () => this.setAnswerMeta('predictions', field.dataset.id, value === '' ? null : Number(value)),
+            'diagnose-part': () => this.setDiagnosis({part: value}),
+            'diagnose-kind': () => this.setDiagnosis({kind: value}),
             'prop-label': () => node && this.setProp(node, () => {
                 node.label = value;
             }),
@@ -906,10 +934,14 @@ export class Workspace {
             canEdit: this.editable && (!node.locked || this.lockable),
             lockable: this.lockable,
             hasLabel: node.type !== 'GROUND',
-            fields: (FIELDS[node.type] || []).map((f) => ({
+            hiddenNote: !!node.hidden && !this.lockable,
+            hidden: !!node.hidden,
+            canHide: this.lockable && node.type !== 'GROUND' && node.type !== 'NOTE',
+            fault: this.lockable ? this.faultContext(node) : null,
+            fields: (node.hidden && !this.lockable ? [] : FIELDS[node.type] || []).map((f) => ({
                 key: f.key, label: t(f.str), min: f.min, max: f.max, step: f.step, value: p[f.key],
             })),
-            hasModels: SEMI_TYPES.includes(node.type),
+            hasModels: SEMI_TYPES.includes(node.type) && !(node.hidden && !this.lockable),
             models: SEMI_TYPES.includes(node.type) ? [{value: '', label: t('model_custom'), selected: !node.props?.model}].concat(
                 Object.keys(SEMI_MODELS[node.type]).map((m) => ({value: m, label: m, selected: node.props?.model === m}))) : [],
             hasPos: node.type === 'SWITCH_SPDT',
@@ -917,7 +949,7 @@ export class Workspace {
                 {value: 0, label: t('spdt_a'), selected: p.pos === 0},
                 {value: 1, label: t('spdt_b'), selected: p.pos === 1},
             ],
-            selects: this.selectsOf(node, p),
+            selects: node.hidden && !this.lockable ? [] : this.selectsOf(node, p),
             hasClosed: node.type === 'SWITCH' || node.type === 'SWITCH_TIMED',
             closedLabel: t(node.type === 'SWITCH_TIMED' ? 'prop_closed_initial' : 'prop_closed'),
             closedOptions: [
@@ -926,6 +958,171 @@ export class Workspace {
             ],
             pins: this.pinSelectsContext(node),
         };
+    }
+
+    /**
+     * The fault controls of the inspector (question authors only); null for a part that cannot fail.
+     *
+     * @param {object} node circuit node
+     * @returns {object|null}
+     */
+    faultContext(node) {
+        const kinds = [];
+        if (FAULT_PINS[node.type]) {
+            kinds.push('open');
+            if (!['VOLTAGE_SOURCE', 'WAVE_SOURCE'].includes(node.type)) {
+                kinds.push('short');
+            }
+        }
+        if (FAULT_DRIFT[node.type]) {
+            kinds.push('drift');
+        }
+        if (!kinds.length) {
+            return null;
+        }
+        const current = node.fault ? node.fault.kind : '';
+        return {
+            options: [{value: '', label: t('fault_none'), selected: current === ''}].concat(
+                kinds.map((k) => ({value: k, label: t('fault_' + k), selected: current === k}))),
+            isDrift: current === 'drift',
+            factor: current === 'drift' ? node.fault.factor : 2,
+        };
+    }
+
+    /**
+     * Set or clear the fault of a node.
+     *
+     * @param {object} node circuit node
+     * @param {string} kind '', open, short or drift
+     */
+    setFault(node, kind) {
+        if (!kind) {
+            delete node.fault;
+        } else {
+            node.fault = kind === 'drift' ? {kind, factor: 2} : {kind};
+        }
+    }
+
+    /**
+     * Store a value of the student in circuit.meta (estimates of a prediction question).
+     *
+     * @param {string} group meta key
+     * @param {string} id key inside the group
+     * @param {number|null} value number or null to remove
+     */
+    setAnswerMeta(group, id, value) {
+        if (!this.editable || (value !== null && !Number.isFinite(value))) {
+            return;
+        }
+        const meta = Object.assign({}, this.circuit.meta || {});
+        meta[group] = Object.assign({}, meta[group] || {});
+        if (value === null) {
+            delete meta[group][id];
+        } else {
+            meta[group][id] = value;
+        }
+        this.circuit.meta = meta;
+        this.refresh();
+    }
+
+    /**
+     * Set or remove a key of circuit.meta (question authors: the quantities of a prediction, the diagnosis settings).
+     *
+     * @param {string} key meta key
+     * @param {*} value new value, undefined to remove the key
+     */
+    setMeta(key, value) {
+        if (!this.lockable) {
+            return;
+        }
+        const meta = Object.assign({}, this.circuit.meta || {});
+        if (value === undefined) {
+            delete meta[key];
+        } else {
+            meta[key] = value;
+        }
+        this.circuit.meta = meta;
+        this.commit();
+    }
+
+    /**
+     * Store the diagnosis of the student (the faulty part and the kind of fault).
+     *
+     * @param {object} change part or kind
+     */
+    setDiagnosis(change) {
+        if (!this.editable) {
+            return;
+        }
+        const meta = Object.assign({}, this.circuit.meta || {});
+        meta.diagnosis = Object.assign({}, meta.diagnosis || {}, change);
+        this.circuit.meta = meta;
+        this.refresh();
+    }
+
+    /**
+     * Render the panel of a prediction or diagnosis question; nothing for other circuits and for question authors.
+     */
+    renderFaultPanel() {
+        const region = this.regions.fault;
+        const meta = this.circuit.meta || {};
+        const predict = Array.isArray(meta.predict) ? meta.predict : [];
+        const diagnose = meta.diagnose && typeof meta.diagnose === 'object' ? meta.diagnose : null;
+        if (!region || this.lockable || (!predict.length && !diagnose)) {
+            if (region) {
+                region.hidden = true;
+            }
+            return;
+        }
+        const answers = meta.predictions || {};
+        const chosen = meta.diagnosis || {};
+        const listed = diagnose && Array.isArray(diagnose.parts) ? diagnose.parts : null;
+        const context = {
+            enabled: this.editable,
+            hasPredict: predict.length > 0,
+            items: predict.map((item) => ({
+                id: item.id, label: item.label, unit: item.unit || '', estimate: t('predict_estimate', item.unit || ''),
+                value: answers[item.id] === undefined ? '' : answers[item.id],
+            })),
+            hasDiagnose: !!diagnose,
+            parts: [{value: '', label: t('diagnose_unchosen'), selected: !chosen.part}].concat(
+                this.circuit.nodes.filter((n) => FAULT_PINS[n.type] && (!listed || listed.includes(n.id))).map((n) => ({
+                    value: n.id, label: n.label || n.id, selected: chosen.part === n.id,
+                }))),
+            kinds: [{value: '', label: t('diagnose_unchosen'), selected: !chosen.kind}].concat(
+                DIAGNOSE_KINDS.map((k) => ({value: k, label: t('diagnose_' + k), selected: chosen.kind === k}))),
+        };
+        Templates.renderForPromise('filter_electrolab/faultpanel', context).then(({html, js}) => {
+            Templates.replaceNodeContents(region, html, js);
+            region.hidden = false;
+            return;
+        }).catch(Notification.exception);
+    }
+
+    /**
+     * Show the simulated value next to the estimate of a prediction.
+     *
+     * @param {string} id id of the predicted quantity
+     */
+    comparePrediction(id) {
+        const meta = this.circuit.meta || {};
+        const item = (meta.predict || []).find((p) => p.id === id);
+        const out = this.regions.fault.querySelector(`[data-result="${id}"]`);
+        if (!item || !out) {
+            return;
+        }
+        const estimate = (meta.predictions || {})[id];
+        const table = PREDICT_METRICS[item.metric];
+        const actual = table && this.result && this.result.status === 'ok' ? (this.result[table] || {})[item.node] : undefined;
+        if (estimate === undefined) {
+            out.textContent = t('predict_empty');
+        } else if (actual === undefined || actual === null) {
+            out.textContent = t('predict_na');
+        } else {
+            const diff = Math.abs(actual) > 1e-12 ? ((estimate - actual) / Math.abs(actual) * 100).toFixed(1) + ' %' :
+                Number((estimate - actual).toPrecision(3)) + ' ' + (item.unit || '');
+            out.textContent = t('predict_result', {value: Number(actual.toPrecision(4)), unit: item.unit || '', error: diff});
+        }
     }
 
     /**

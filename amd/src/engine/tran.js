@@ -22,8 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {validateCircuit, prepare, newStates, settle, collect, propsOf} from './dc';
-import {expandThree} from './three';
+import {validateCircuit, prepare, newStates, settle, collect, propsOf, expandCircuit} from './dc';
 
 export const MAX_STEPS = 20000;
 const START_FRACTION = 1e-6;
@@ -121,7 +120,7 @@ export function runTransient(input, opts) {
     if (error) {
         return {...empty('invalid'), error};
     }
-    const circuit = expandThree(input);
+    const circuit = expandCircuit(input);
     const setup = prepare(circuit, true);
     if (!setup) {
         return empty('no_ground');

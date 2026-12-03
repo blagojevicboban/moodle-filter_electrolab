@@ -306,15 +306,25 @@ export class Canvas {
         const pins = pinPositions(node).pins;
         const selected = selection && selection.type === 'node' && selection.id === node.id;
         const g = svgEl('g', {
-            'class': `electrolab-node type-${node.type}` + (selected ? ' selected' : '') + (node.locked ? ' locked' : ''),
+            'class': `electrolab-node type-${node.type}` + (selected ? ' selected' : '') + (node.locked ? ' locked' : '') +
+                (node.fault && this.options.lockable === true ? ' has-fault' : ''),
             'data-node': node.id, 'transform': `translate(${node.x},${node.y})`,
         }, this.layer);
         g.setAttribute('role', 'img');
         g.setAttribute('aria-label', t('node_aria', {type: t('type_' + node.type), label: node.label || node.id,
             value: this.nodeValue(node)}));
         this.drawBody(g, node);
+        if (this.isHidden(node)) {
+            g.querySelectorAll('.electrolab-dc-readout').forEach((el) => {
+                el.textContent = '?';
+            });
+        }
         if (node.type !== 'NOTE' && node.label) {
             this.text(g, sizeOf(node).w / 2, -6, node.label, 'electrolab-label');
+        }
+        if (node.fault && this.options.lockable === true) {
+            this.text(g, sizeOf(node).w / 2, sizeOf(node).h + 26, t('fault_marker', t('fault_' + node.fault.kind)),
+                'electrolab-fault-marker');
         }
         Object.keys(pins).forEach((name) => {
             const p = pins[name];
@@ -325,13 +335,23 @@ export class Canvas {
     }
 
     /**
+     * Are the values of this part hidden from the person looking at the drawing? Question authors always see them.
+     *
+     * @param {object} node circuit node
+     * @returns {boolean}
+     */
+    isHidden(node) {
+        return !!node.hidden && this.options.lockable !== true;
+    }
+
+    /**
      * The value a component shows: a reading, a setting or nothing.
      *
      * @param {object} node circuit node
      * @returns {string}
      */
     nodeValue(node) {
-        if (!TYPES.includes(node.type) || !this.result || this.result.status !== 'ok') {
+        if (!TYPES.includes(node.type) || !this.result || this.result.status !== 'ok' || this.isHidden(node)) {
             return '';
         }
         if (node.type === 'AMMETER') {

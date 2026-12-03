@@ -1,0 +1,70 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template filter_electrolab/faultpanel
+
+    The panel of a prediction question (the student enters an estimate of each quantity and compares it with the simulation)
+    and of a diagnosis question (the student names the faulty part and the kind of fault).
+
+    Example context (json):
+    {
+        "enabled": true,
+        "hasPredict": true,
+        "items": [
+            {"id": "p1", "label": "Voltage across R2", "unit": "V", "estimate": "Your estimate (V)", "value": ""}
+        ],
+        "hasDiagnose": true,
+        "parts": [
+            {"value": "", "label": "Not chosen", "selected": true},
+            {"value": "r1", "label": "R1", "selected": false}
+        ],
+        "kinds": [
+            {"value": "", "label": "Not chosen", "selected": true},
+            {"value": "open", "label": "Open, no current flows through it", "selected": false}
+        ]
+    }
+}}
+{{#hasPredict}}
+<h3 class="electrolab-heading">{{#str}} predict_title, filter_electrolab {{/str}}</h3>
+<p>{{#str}} predict_hint, filter_electrolab {{/str}}</p>
+{{#items}}
+<div class="electrolab-predict-row">
+    <label class="electrolab-field">
+        <span>{{label}}: {{estimate}}</span>
+        <input type="number" step="any" class="form-control form-control-sm" data-action="predict-value" data-id="{{id}}" value="{{value}}" {{^enabled}}disabled{{/enabled}}>
+    </label>
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-action="predict-compare" data-id="{{id}}">{{#str}} predict_compare, filter_electrolab {{/str}}</button>
+    <span class="electrolab-predict-result" data-result="{{id}}" role="status"></span>
+</div>
+{{/items}}
+{{/hasPredict}}
+{{#hasDiagnose}}
+<h3 class="electrolab-heading">{{#str}} diagnose_title, filter_electrolab {{/str}}</h3>
+<p>{{#str}} diagnose_hint, filter_electrolab {{/str}}</p>
+<label class="electrolab-field">
+    <span>{{#str}} diagnose_part, filter_electrolab {{/str}}</span>
+    <select class="custom-select custom-select-sm" data-action="diagnose-part" {{^enabled}}disabled{{/enabled}}>
+        {{#parts}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/parts}}
+    </select>
+</label>
+<label class="electrolab-field">
+    <span>{{#str}} diagnose_kind, filter_electrolab {{/str}}</span>
+    <select class="custom-select custom-select-sm" data-action="diagnose-kind" {{^enabled}}disabled{{/enabled}}>
+        {{#kinds}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/kinds}}
+    </select>
+</label>
+{{/hasDiagnose}}

@@ -22,8 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {validateCircuit, prepare, propsOf, biasPoint} from './dc';
-import {expandThree} from './three';
+import {validateCircuit, prepare, propsOf, biasPoint, expandCircuit} from './dc';
 import {opampGain, opampPole} from './opamp';
 
 export const MAX_POINTS = 2000;
@@ -545,7 +544,7 @@ function readAll(circuit, setup, freq, sol) {
  * Add the line and phase quantities of the three-phase parts to the result tables. Keys are `ID:a` (phase voltage, line
  * current, phase power), `ID:ab` (line voltage), `ID:pa` (phase current) and `ID:n` (neutral current) or `ID:total`.
  *
- * @param {object[]} parts descriptions of the expanded parts (id, kind, delta, tags, map) from expandThree()
+ * @param {object[]} parts descriptions of the expanded parts (id, kind, delta, tags, map) from expandCircuit()
  * @param {object} res result of the analysis: voltages, currents, powers and pinVoltages are extended in place
  */
 function addThreePhase(parts, res) {
@@ -604,7 +603,7 @@ export function analyzeAc(input, opts) {
     if (error) {
         return {...empty('invalid'), error};
     }
-    const circuit = expandThree(input);
+    const circuit = expandCircuit(input);
     if (circuit.nodes.some((n) => NONLINEAR.includes(n.type))) {
         return {...empty('invalid'), error: 'nonlinear_ac'};
     }
@@ -702,7 +701,7 @@ export function sweepAc(input, opts) {
     if (error) {
         return {...base, error};
     }
-    const circuit = expandThree(input);
+    const circuit = expandCircuit(input);
     const unsupported = unsupportedError(circuit);
     if (unsupported) {
         return {...base, error: unsupported};

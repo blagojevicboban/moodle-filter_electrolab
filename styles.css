@@ -144,6 +144,37 @@
     stroke-width: 3;
 }
 
+.electrolab-svg .electrolab-node.has-fault .electrolab-body {
+    stroke: #b91c1c;
+    stroke-dasharray: 4 3;
+}
+
+.electrolab-svg .electrolab-fault-marker {
+    font-size: 11px;
+    font-weight: 700;
+    fill: #b91c1c;
+    text-anchor: middle;
+}
+
+.electrolab-fault-panel {
+    margin-top: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--el-line, #888);
+    border-radius: 4px;
+}
+
+.electrolab-predict-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.electrolab-predict-result {
+    font-weight: 600;
+}
+
 .electrolab-svg .note {
     fill: rgba(255, 213, 79, 0.25);
 }
