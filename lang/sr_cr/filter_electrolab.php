@@ -77,6 +77,8 @@ $string['preset_staircase_switch_desc'] = 'Кликните било који п
 $string['preset_staircase_switch_title'] = 'Наизменично коло прекидача (степениште)';
 $string['preset_superposition_desc'] = 'Два извора напајају R3 преко R1 и R2. V(R3) је 6,25 V; постављајте по један извор на 0 V и саберите доприносе.';
 $string['preset_superposition_title'] = 'Два извора и суперпозиција';
+$string['preset_thevenin_desc'] = 'Волтметар показује напон отвореног кола Воц = 4 V на R2. Омметар показује Ртх = 200 Ω: сви извори су поништени (напонски извор постаје кратак спој), а R2 је паралелан са R1. Коло се понаша као 4 V у серији са 200 Ω.';
+$string['preset_thevenin_title'] = 'Тевененов еквивалент';
 $string['preset_voltage_divider_desc'] = 'Напон од 10 V се дели на 1 кΩ и 3 кΩ у редној вези. Волтметар мери 7,5 V на R2 (Други Кирхофов закон).';
 $string['preset_voltage_divider_title'] = 'Разделник напона';
 $string['preset_wheatstone_desc'] = 'Када је R1 / R3 = R2 / R4 мост је у равнотежи и волтметар показује 0 V. Промените један отпорник да би га разбалансирали.';
@@ -116,6 +118,7 @@ $string['type_GROUND'] = 'Маса (0 V)';
 $string['type_LAMP'] = 'Сијалица';
 $string['type_LED'] = 'LED диода';
 $string['type_NOTE'] = 'Белешка';
+$string['type_OHMMETER'] = 'Омметар';
 $string['type_POTENTIOMETER'] = 'Потенциометар';
 $string['type_RESISTOR'] = 'Отпорник';
 $string['type_SWITCH'] = 'Прекидач';

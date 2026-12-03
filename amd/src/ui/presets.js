@@ -145,6 +145,14 @@ const BUILDERS = {
         {id: 'rl', type: 'RESISTOR', label: 'RL', x: 440, y: 160, props: {resistance: 100}},
         {id: 'gnd', type: 'GROUND', x: 200, y: 280},
     ], ['v1:p>r1:a', 'r1:b>w1:ip', 'w1:in>rl:a', 'rl:b>v1:n', 'v1:n>gnd:gnd', 'w1:vp>rl:a', 'w1:vn>v1:n']),
+    'thevenin': () => build('thevenin', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'V1', x: 40, y: 120, props: {voltage: 12}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', x: 160, y: 40, props: {resistance: 600}},
+        {id: 'r2', type: 'RESISTOR', label: 'R2', x: 300, y: 40, props: {resistance: 300}},
+        {id: 'vm1', type: 'VOLTMETER', label: 'Voc', x: 310, y: 140},
+        {id: 'om1', type: 'OHMMETER', label: 'Rth', x: 440, y: 140},
+        {id: 'gnd', type: 'GROUND', x: 180, y: 200},
+    ], ['v1:p>r1:a', 'r1:b>r2:a', 'r2:b>v1:n', 'v1:n>gnd:gnd', 'r2:a>vm1:p', 'r2:b>vm1:n', 'r2:a>om1:p', 'r2:b>om1:n']),
 };
 
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
@@ -162,6 +170,7 @@ export const PRESETS = [
     {id: 'fuse_protection', group: 'dc'},
     {id: 'lamp_power', group: 'dc'},
     {id: 'max_power', group: 'dc'},
+    {id: 'thevenin', group: 'dc'},
 ];
 
 /**

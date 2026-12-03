@@ -49,6 +49,7 @@ const DEFAULTS = {
     LED: {label: 'D', props: {vf: 2, rOn: 20, maxCurrent: 0.03}},
     VOLTMETER: {label: 'VM'},
     AMMETER: {label: 'AM'},
+    OHMMETER: {label: 'OM'},
     NOTE: {label: 'Note'},
 };
 
@@ -762,6 +763,34 @@ export class Workspace {
     }
 
     /**
+     * Status text of a part for the analysis table, and whether it is a warning.
+     *
+     * @param {object} n circuit node
+     * @returns {{state: string, warn: boolean}}
+     */
+    partState(n) {
+        let state = '';
+        let warn = false;
+        if (n.type === 'LED' && this.result.leds[n.id]) {
+            const info = this.result.leds[n.id];
+            warn = info.overcurrent;
+            state = info.overcurrent ? t('led_overcurrent') : t(info.lit ? 'led_lit' : 'led_off');
+        } else if (n.type === 'SWITCH') {
+            state = t(propsOf(n).closed === 1 ? 'switch_closed' : 'switch_open');
+        } else if (n.type === 'SWITCH_SPDT') {
+            state = t(propsOf(n).pos === 0 ? 'spdt_a' : 'spdt_b');
+        } else if (n.type === 'LAMP' && this.result.lamps[n.id]) {
+            const info = this.result.lamps[n.id];
+            warn = info.overload;
+            state = info.overload ? t('lamp_overload') : Math.round(info.brightness * 100) + ' %';
+        } else if (n.type === 'FUSE' && this.result.fuses[n.id]) {
+            warn = this.result.fuses[n.id].blown;
+            state = t(warn ? 'fuse_blown' : 'fuse_ok');
+        }
+        return {state, warn};
+    }
+
+    /**
      * Context for the analysis template.
      *
      * @returns {object}
@@ -773,25 +802,15 @@ export class Workspace {
         const rows = this.circuit.nodes.filter((n) => TYPES.includes(n.type) && n.type !== 'GROUND').map((n) => {
             const v = this.result.voltages[n.id] || 0;
             const cur = this.result.currents[n.id] || 0;
-            let state = '';
-            let warn = false;
-            if (n.type === 'LED' && this.result.leds[n.id]) {
-                const info = this.result.leds[n.id];
-                warn = info.overcurrent;
-                state = info.overcurrent ? t('led_overcurrent') : t(info.lit ? 'led_lit' : 'led_off');
-            } else if (n.type === 'SWITCH') {
-                state = t(propsOf(n).closed === 1 ? 'switch_closed' : 'switch_open');
-            } else if (n.type === 'SWITCH_SPDT') {
-                state = t(propsOf(n).pos === 0 ? 'spdt_a' : 'spdt_b');
-            } else if (n.type === 'LAMP' && this.result.lamps[n.id]) {
-                const info = this.result.lamps[n.id];
-                warn = info.overload;
-                state = info.overload ? t('lamp_overload') : Math.round(info.brightness * 100) + ' %';
-            } else if (n.type === 'FUSE' && this.result.fuses[n.id]) {
-                warn = this.result.fuses[n.id].blown;
-                state = t(warn ? 'fuse_blown' : 'fuse_ok');
-            }
+            const {state, warn} = this.partState(n);
             const pw = this.result.powers[n.id];
+            if (n.type === 'OHMMETER') {
+                const r = this.result.resistances[n.id];
+                return {
+                    label: n.label || n.id, voltage: '', current: '', power: '',
+                    state: r === null ? '∞' : Number(r.toFixed(3)) + ' Ω', warn: false,
+                };
+            }
             return {
                 label: n.label || n.id, voltage: Number(v.toFixed(3)) + ' V', current: formatCurrent(cur),
                 power: pw === undefined ? '' : formatPower(pw), state, warn,

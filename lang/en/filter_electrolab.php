@@ -77,6 +77,8 @@ $string['preset_staircase_switch_desc'] = 'Click either SPDT switch to turn the 
 $string['preset_staircase_switch_title'] = 'Two-way (staircase) switch';
 $string['preset_superposition_desc'] = 'Two sources feed R3 through R1 and R2. V(R3) is 6.25 V; switch one source to 0 V at a time and add the two contributions.';
 $string['preset_superposition_title'] = 'Two sources and superposition';
+$string['preset_thevenin_desc'] = 'The voltmeter gives the open-circuit voltage Voc = 4 V across R2. The ohmmeter reads Rth = 200 Ω: all sources are zeroed (a voltage source becomes a short) and R2 is in parallel with R1. The circuit behaves like 4 V in series with 200 Ω.';
+$string['preset_thevenin_title'] = 'Thevenin equivalent';
 $string['preset_voltage_divider_desc'] = '10 V splits across 1 kΩ and 3 kΩ in series. The voltmeter reads 7.5 V across R2 (Kirchhoff\'s voltage law).';
 $string['preset_voltage_divider_title'] = 'Voltage divider';
 $string['preset_wheatstone_desc'] = 'With R1 / R3 = R2 / R4 the bridge is balanced and the voltmeter reads 0 V. Change one resistor to unbalance it.';
@@ -116,6 +118,7 @@ $string['type_GROUND'] = 'Ground (0 V)';
 $string['type_LAMP'] = 'Lamp';
 $string['type_LED'] = 'LED';
 $string['type_NOTE'] = 'Note';
+$string['type_OHMMETER'] = 'Ohmmeter';
 $string['type_POTENTIOMETER'] = 'Potentiometer';
 $string['type_RESISTOR'] = 'Resistor';
 $string['type_SWITCH'] = 'Switch';

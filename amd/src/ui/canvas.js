@@ -334,6 +334,9 @@ export class Canvas {
         if (node.type === 'VOLTMETER') {
             return formatVolts(this.result.voltages[node.id] || 0);
         }
+        if (node.type === 'OHMMETER') {
+            return this.ohmReading(node);
+        }
         if (node.type === 'VOLTAGE_SOURCE') {
             return formatVolts(propsOf(node).voltage);
         }
@@ -386,7 +389,7 @@ export class Canvas {
             svgEl('circle', {'cx': 56, 'cy': 20, 'r': 3, 'class': 'electrolab-body'}, g);
         } else if (node.type === 'LED') {
             this.drawLed(g, node, w, h, ok);
-        } else if (node.type === 'VOLTMETER' || node.type === 'AMMETER') {
+        } else if (['VOLTMETER', 'AMMETER', 'OHMMETER'].includes(node.type)) {
             this.drawMeter(g, node, w, h, ok);
         } else {
             this.drawExtra(g, node, w, h, ok);
@@ -530,6 +533,17 @@ export class Canvas {
     }
 
     /**
+     * Reading of an ohmmeter, with an infinity sign when its pins are not connected.
+     *
+     * @param {object} node ohmmeter node
+     * @returns {string}
+     */
+    ohmReading(node) {
+        const r = this.result.resistances ? this.result.resistances[node.id] : null;
+        return r === null || r === undefined ? '∞' : formatOhms(r);
+    }
+
+    /**
      * Draw a voltmeter or ammeter with live reading.
      *
      * @param {Element} g node group
@@ -540,13 +554,18 @@ export class Canvas {
      */
     drawMeter(g, node, w, h, ok) {
         const isV = node.type === 'VOLTMETER';
+        const symbol = {VOLTMETER: 'V', AMMETER: 'A', OHMMETER: 'Ω'}[node.type];
         svgEl('path', {'d': `M0,20 H14 M46,20 H${w}`, 'class': 'electrolab-dc-stroke'}, g);
         svgEl('circle', {'cx': 30, 'cy': 20, 'r': 16, 'class': 'electrolab-body dc-meter'}, g);
-        this.text(g, 30, 25, isV ? 'V' : 'A', 'electrolab-type');
+        this.text(g, 30, 25, symbol, 'electrolab-type');
         let reading = '—';
         if (ok) {
-            reading = isV ? formatVolts(this.result.voltages[node.id] || 0) :
-                formatAmps(this.result.currents[node.id] || 0);
+            if (node.type === 'OHMMETER') {
+                reading = this.ohmReading(node);
+            } else {
+                reading = isV ? formatVolts(this.result.voltages[node.id] || 0) :
+                    formatAmps(this.result.currents[node.id] || 0);
+            }
         }
         this.text(g, 30, h + 12, reading, 'electrolab-dc-readout');
     }

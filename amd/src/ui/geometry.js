@@ -32,6 +32,7 @@ const SIZES = {
     LED: {w: 60, h: 40},
     VOLTMETER: {w: 60, h: 40},
     AMMETER: {w: 60, h: 40},
+    OHMMETER: {w: 60, h: 40},
     CURRENT_SOURCE: {w: 60, h: 40},
     POTENTIOMETER: {w: 80, h: 40},
     SWITCH_SPDT: {w: 80, h: 60},

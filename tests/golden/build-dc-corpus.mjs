@@ -43,6 +43,7 @@ const SPDT = (id, pos = 0) => ({id, type: 'SWITCH_SPDT', label: id.toUpperCase()
 const LAMP = (id, props = {}) => ({id, type: 'LAMP', label: id.toUpperCase(), props});
 const FUSE = (id, ratedCurrent = 0.5) => ({id, type: 'FUSE', label: id.toUpperCase(), props: {ratedCurrent}});
 const WM = (id) => ({id, type: 'WATTMETER', label: id.toUpperCase()});
+const OM = (id) => ({id, type: 'OHMMETER', label: id.toUpperCase()});
 const VM = (id) => ({id, type: 'VOLTMETER', label: id.toUpperCase()});
 const AM = (id) => ({id, type: 'AMMETER', label: id.toUpperCase()});
 
@@ -298,6 +299,21 @@ invalid('invalid-pot-position', 'Wiper position above 1 is rejected with bad_pro
     dc('BadPot', [POT('rv1', 10000, 1.5), GND()], []), 'bad_prop');
 invalid('invalid-spdt-position', 'SPDT position other than 0 or 1 is rejected with bad_prop',
     dc('BadSpdt', [SPDT('s1', 2), GND()], []), 'bad_prop');
+
+// 30-32: Ohmmeter = resistance between its pins with every source zeroed (voltage sources shorted, current sources open).
+solve('ohmmeter-divider', 'Ohmmeter across R2 of a 1k / 3k divider reads 750 Ohm (R2 parallel R1, source shorted)',
+    dc('OmDiv', [V('v1', 10), R('r1', 1000), R('r2', 3000), OM('om1'), GND()],
+        ['v1:p>r1:a', 'r1:b>r2:a', 'r2:b>v1:n', 'v1:n>gnd:gnd', 'om1:p>r2:a', 'om1:n>r2:b']),
+    {status: 'ok', voltages: {v1: 10, r1: 2.5, r2: 7.5}, currents: {v1: 0.0025, r1: 0.0025, r2: 0.0025},
+        leds: {}, resistances: {om1: 750}});
+solve('ohmmeter-current-source', 'A current source is open when zeroed: ohmmeter across 200 Ohm reads 200 Ohm',
+    dc('OmCs', [CS('i1', 0.01), R('r1', 200), OM('om1'), GND()],
+        ['i1:p>r1:a', 'r1:b>gnd:gnd', 'i1:n>gnd:gnd', 'om1:p>r1:a', 'om1:n>r1:b']),
+    {status: 'ok', voltages: {i1: 2, r1: 2}, currents: {i1: 0.01, r1: 0.01}, leds: {}, resistances: {om1: 200}});
+solve('ohmmeter-open', 'Ohmmeter between a floating resistor end and the rest of the circuit reads open (null)',
+    dc('OmOpen', [V('v1', 5), R('r1', 1000), R('r2', 1000), OM('om1'), GND()],
+        ['v1:p>r1:a', 'r1:b>v1:n', 'v1:n>gnd:gnd', 'om1:p>r2:a', 'om1:n>v1:p']),
+    {status: 'ok', voltages: {v1: 5, r1: 5, r2: 0}, currents: {v1: 0.005, r1: 0.005, r2: 0}, leds: {}, resistances: {om1: null}});
 
 fs.mkdirSync(OUT, {recursive: true});
 for (const old of fs.readdirSync(OUT).filter((f) => f.endsWith('.json'))) {

@@ -30,10 +30,11 @@ const LED_EPS = 1e-9;
 const FUSE_EPS = 1e-9;
 const LAMP_OVERLOAD = 1.2;
 const OPEN_VOLTAGE = 1e6;
+const OHM_OPEN = 1e9;
 
 export const TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'GROUND', 'RESISTOR', 'POTENTIOMETER', 'SWITCH', 'SWITCH_SPDT', 'LAMP',
-    'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER',
+    'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER',
 ];
 
 // Parts that carry a measured or source current through a branch row of the MNA matrix.
@@ -62,6 +63,7 @@ const PINS = {
     VOLTMETER: ['p', 'n'],
     AMMETER: ['p', 'n'],
     WATTMETER: ['vp', 'vn', 'ip', 'in'],
+    OHMMETER: ['p', 'n'],
 };
 
 /**
@@ -397,7 +399,9 @@ function stampNode(ctx, node) {
             }
             break;
         case 'CURRENT_SOURCE':
-            stampCurrent(b, net('p'), net('n'), p.current);
+            if (!ctx.zero) {
+                stampCurrent(b, net('p'), net('n'), p.current);
+            }
             break;
         case 'LED':
             if (ctx.leds.get(node.id)) {
@@ -419,16 +423,17 @@ function stampNode(ctx, node) {
  * @param {object[]} branches nodes that need a branch current row
  * @param {Map<string, boolean>} leds whether each LED is conducting
  * @param {Map<string, boolean>} fuses whether each fuse is blown
+ * @param {{p: number, n: number}|null} probe nets to inject a 1 A test current into (all sources zeroed), or null
  * @returns {number[]|null} solution vector [V1..VN, Ib0..IbM-1] or null
  */
-function solveStep(circuit, pinNet, netCount, branches, leds, fuses) {
+function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = null) {
     const size = netCount + branches.length;
     const a = Array.from({length: size}, () => new Array(size).fill(0));
     const b = new Array(size).fill(0);
     for (let i = 0; i < netCount; i++) {
         a[i][i] += GMIN;
     }
-    const ctx = {a, b, pinNet, leds, fuses};
+    const ctx = {a, b, pinNet, leds, fuses, zero: probe !== null};
     for (const node of circuit.nodes) {
         stampNode(ctx, node);
     }
@@ -445,9 +450,30 @@ function solveStep(circuit, pinNet, netCount, branches, leds, fuses) {
             a[nn - 1][row] -= 1;
             a[row][nn - 1] -= 1;
         }
-        b[row] = node.type === 'VOLTAGE_SOURCE' ? propsOf(node).voltage : 0;
+        b[row] = node.type === 'VOLTAGE_SOURCE' && !probe ? propsOf(node).voltage : 0;
     });
+    if (probe) {
+        stampCurrent(b, probe.p, probe.n, 1);
+    }
     return solveLinear(a, b);
+}
+
+/**
+ * Resistance an ohmmeter sees between its pins: every source is zeroed and a 1 A test current is driven in.
+ *
+ * @param {object} circuit validated DC circuit
+ * @param {object} ctx {pinNet, netCount, branches, leds, fuses}
+ * @param {object} node OHMMETER node
+ * @returns {number|null} ohms, or null when the pins are not connected through anything
+ */
+function measureResistance(circuit, ctx, node) {
+    const probe = {p: ctx.pinNet.get(node.id + ':p'), n: ctx.pinNet.get(node.id + ':n')};
+    const sol = solveStep(circuit, ctx.pinNet, ctx.netCount, ctx.branches, ctx.leds, ctx.fuses, probe);
+    if (!sol) {
+        return 0;
+    }
+    const r = netVoltage(sol, probe.p) - netVoltage(sol, probe.n);
+    return Math.abs(r) > OHM_OPEN ? null : Math.round(Math.max(0, r) * 1e3) / 1e3;
 }
 
 /**
@@ -523,8 +549,14 @@ function collectResults(circuit, ctx) {
     ctx.pinNet.forEach((net, key) => {
         pinVoltages[key] = round6(netVoltage(ctx.sol, net));
     });
-    const out = {status: 'ok', voltages: {}, currents: {}, powers: {}, pinVoltages, leds: {}, lamps: {}, fuses: {}};
+    const out = {
+        status: 'ok', voltages: {}, currents: {}, powers: {}, pinVoltages, leds: {}, lamps: {}, fuses: {}, resistances: {},
+    };
     for (const node of circuit.nodes) {
+        if (node.type === 'OHMMETER') {
+            out.resistances[node.id] = measureResistance(circuit, ctx, node);
+            continue;
+        }
         const r = readPart(ctx, node);
         if (!r) {
             continue;
@@ -594,7 +626,7 @@ function updateStates(circuit, pinNet, sol, leds, fuses) {
  */
 export function solveCircuit(circuit) {
     const empty = (status) => ({
-        status, voltages: {}, currents: {}, powers: {}, pinVoltages: {}, leds: {}, lamps: {}, fuses: {},
+        status, voltages: {}, currents: {}, powers: {}, pinVoltages: {}, leds: {}, lamps: {}, fuses: {}, resistances: {},
     });
     const {hasGround, pinNet, netCount} = buildNets(circuit);
     if (!hasGround) {
@@ -618,7 +650,7 @@ export function solveCircuit(circuit) {
         return empty('open_circuit');
     }
     const branchIdx = new Map(branches.map((n, i) => [n.id, netCount + i]));
-    return collectResults(circuit, {pinNet, sol, branchIdx, leds, fuses});
+    return collectResults(circuit, {pinNet, sol, branchIdx, leds, fuses, netCount, branches});
 }
 
 /**
@@ -636,7 +668,7 @@ export function runCase(testCase) {
         return {valid: true};
     }
     const res = solveCircuit(testCase.circuit);
-    return {
+    const out = {
         status: res.status,
         voltages: res.voltages,
         currents: res.currents,
@@ -645,4 +677,8 @@ export function runCase(testCase) {
         lamps: res.lamps,
         fuses: res.fuses,
     };
+    if (Object.keys(res.resistances).length) {
+        out.resistances = res.resistances;
+    }
+    return out;
 }

@@ -57,6 +57,8 @@ test('phase A presets give the values in their descriptions', () => {
     near(solveCircuit(getPreset('pot_divider')).voltages.vm1, 7.5);
     near(solveCircuit(getPreset('loaded_divider')).voltages.vm1, 4);
     near(solveCircuit(getPreset('wheatstone')).voltages.vm1, 0);
+    near(solveCircuit(getPreset('thevenin')).voltages.vm1, 4);
+    near(solveCircuit(getPreset('thevenin')).resistances.om1, 200);
     near(solveCircuit(getPreset('superposition')).voltages.vm1, 6.25);
     const cd = solveCircuit(getPreset('current_divider'));
     near(cd.currents.am1, 0.006);
