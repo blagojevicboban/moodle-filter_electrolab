@@ -30,6 +30,7 @@ import {sizeOf, GRID} from './geometry';
 import {t} from './strings';
 import {downloadSvg, downloadPng} from './exporter';
 import {validateCircuit, solveCircuit, TYPES, pinsOf, propsOf} from '../engine/dc';
+import {SEMI_TYPES, SEMI_DEFAULTS, SEMI_RANGES, SEMI_MODELS} from '../engine/semi';
 
 const PALETTE = [
     {key: 'components', types: TYPES},
@@ -51,6 +52,29 @@ const DEFAULTS = {
     AMMETER: {label: 'AM'},
     OHMMETER: {label: 'OM'},
     NOTE: {label: 'Note'},
+    DIODE: {label: 'D', props: Object.assign({model: '1N4148'}, SEMI_DEFAULTS.DIODE)},
+    SCHOTTKY: {label: 'D', props: Object.assign({model: '1N5819'}, SEMI_DEFAULTS.SCHOTTKY, SEMI_MODELS.SCHOTTKY['1N5819'])},
+    ZENER: {label: 'DZ', props: Object.assign({model: 'BZX55 5V1'}, SEMI_DEFAULTS.ZENER)},
+    NPN: {label: 'Q', props: Object.assign({model: 'BC547'}, SEMI_DEFAULTS.NPN, SEMI_MODELS.NPN.BC547)},
+    PNP: {label: 'Q', props: Object.assign({model: 'BC557'}, SEMI_DEFAULTS.PNP, SEMI_MODELS.PNP.BC557)},
+    NMOS: {label: 'M', props: Object.assign({model: '2N7000'}, SEMI_DEFAULTS.NMOS, SEMI_MODELS.NMOS['2N7000'])},
+    PMOS: {label: 'M', props: Object.assign({model: 'BS250'}, SEMI_DEFAULTS.PMOS, SEMI_MODELS.PMOS.BS250)},
+};
+
+// Properties shown in the inspector of the semiconductor parts, in this order.
+const SEMI_FIELDS = {
+    DIODE: ['maxCurrent', 'temp', 'is', 'n'],
+    SCHOTTKY: ['maxCurrent', 'temp', 'is', 'n'],
+    ZENER: ['vz', 'izt', 'maxPower', 'temp'],
+    NPN: ['bf', 'br', 'va', 'temp', 'is'],
+    PNP: ['bf', 'br', 'va', 'temp', 'is'],
+    NMOS: ['vth', 'k', 'lambda'],
+    PMOS: ['vth', 'k', 'lambda'],
+};
+const SEMI_FIELD_STRINGS = {
+    maxCurrent: 'prop_max_current', temp: 'prop_temp', is: 'prop_is', n: 'prop_n', vz: 'prop_vz', izt: 'prop_izt',
+    maxPower: 'prop_max_power', bf: 'prop_bf', br: 'prop_br', va: 'prop_va', vth: 'prop_vth', k: 'prop_k',
+    lambda: 'prop_lambda',
 };
 
 // Number fields of the properties panel: property key, label string, bounds and step.
@@ -69,6 +93,11 @@ const FIELDS = {
     FUSE: [{key: 'ratedCurrent', str: 'prop_rated_current', min: 0.001, max: 100, step: 0.01}],
     LED: [{key: 'vf', str: 'prop_vf', min: 0.1, max: 10, step: 0.1}],
 };
+SEMI_TYPES.forEach((type) => {
+    FIELDS[type] = SEMI_FIELDS[type].map((key) => ({
+        key, str: SEMI_FIELD_STRINGS[key], min: SEMI_RANGES[type][key][0], max: SEMI_RANGES[type][key][1], step: 'any',
+    }));
+});
 
 /**
  * Format a power for the results table.
@@ -564,6 +593,9 @@ export class Workspace {
             if (Number.isFinite(v) && v >= min && v <= max) {
                 node.props = node.props || {};
                 node.props[key] = v;
+                if (SEMI_TYPES.includes(node.type)) {
+                    delete node.props.model;
+                }
             }
         });
         const handlers = {
@@ -587,6 +619,15 @@ export class Workspace {
                 node.label = value;
             }),
             'prop': () => numeric(Number(field.min), Number(field.max), field.dataset.key)(),
+            'model': () => node && SEMI_MODELS[node.type] && this.setProp(node, () => {
+                const preset = SEMI_MODELS[node.type][value];
+                node.props = Object.assign({}, SEMI_DEFAULTS[node.type], node.props || {});
+                if (preset) {
+                    Object.assign(node.props, preset, {model: value});
+                } else {
+                    delete node.props.model;
+                }
+            }),
             'prop-closed': () => node && this.setProp(node, () => {
                 node.props = node.props || {};
                 node.props.closed = Number(value) ? 1 : 0;
@@ -735,6 +776,9 @@ export class Workspace {
             fields: (FIELDS[node.type] || []).map((f) => ({
                 key: f.key, label: t(f.str), min: f.min, max: f.max, step: f.step, value: p[f.key],
             })),
+            hasModels: SEMI_TYPES.includes(node.type),
+            models: SEMI_TYPES.includes(node.type) ? [{value: '', label: t('model_custom'), selected: !node.props?.model}].concat(
+                Object.keys(SEMI_MODELS[node.type]).map((m) => ({value: m, label: m, selected: node.props?.model === m}))) : [],
             hasPos: node.type === 'SWITCH_SPDT',
             posOptions: [
                 {value: 0, label: t('spdt_a'), selected: p.pos === 0},
@@ -786,6 +830,10 @@ export class Workspace {
         } else if (n.type === 'FUSE' && this.result.fuses[n.id]) {
             warn = this.result.fuses[n.id].blown;
             state = t(warn ? 'fuse_blown' : 'fuse_ok');
+        } else if (this.result.semis && this.result.semis[n.id]) {
+            const info = this.result.semis[n.id];
+            warn = !!info.overload;
+            state = t('region_' + info.region) + (warn ? ' (' + t('semi_overload') + ')' : '');
         }
         return {state, warn};
     }

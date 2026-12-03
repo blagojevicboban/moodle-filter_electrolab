@@ -25,6 +25,8 @@
 import {sizeOf, pinPositions, GRID} from './geometry';
 import {routeDc, pinDirection, dcNets} from './dcroute';
 import {TYPES, propsOf} from '../engine/dc';
+import {SEMI_TYPES} from '../engine/semi';
+import {drawSemiSymbol} from './symbols';
 import {t} from './strings';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -55,6 +57,9 @@ function formatOhms(r) {
  * @returns {string}
  */
 function formatAmps(a) {
+    if (Math.abs(a) < 0.0001 && Math.abs(a) >= 1e-7) {
+        return Number((a * 1e6).toFixed(1)) + ' µA';
+    }
     if (Math.abs(a) < 1 && Math.abs(a) >= 0.0001) {
         return Number((a * 1000).toFixed(1)) + ' mA';
     }
@@ -352,6 +357,10 @@ export class Canvas {
         if (node.type === 'LAMP' || node.type === 'FUSE') {
             return formatWatts(this.result.powers[node.id] || 0);
         }
+        const info = this.result.semis ? this.result.semis[node.id] : null;
+        if (info) {
+            return t('region_' + info.region);
+        }
         return '';
     }
 
@@ -415,9 +424,39 @@ export class Canvas {
             FUSE: 'drawFuse',
             WATTMETER: 'drawWattmeter',
         };
-        if (methods[node.type]) {
+        if (SEMI_TYPES.includes(node.type)) {
+            this.drawSemi(g, node, w, h, res);
+        } else if (methods[node.type]) {
             const stroke = (d) => svgEl('path', {d, 'class': 'electrolab-dc-stroke'}, g);
             this[methods[node.type]]({g, node, w, h, res, p: propsOf(node), stroke});
+        }
+    }
+
+    /**
+     * Draw a diode or transistor with its readings.
+     *
+     * @param {Element} g node group
+     * @param {object} node circuit node
+     * @param {number} w width
+     * @param {number} h height
+     * @param {object|null} res solver result when its status is ok
+     */
+    drawSemi(g, node, w, h, res) {
+        const info = res && res.semis ? res.semis[node.id] : null;
+        drawSemiSymbol(g, node.type, !!(info && info.overload));
+        if (!info) {
+            return;
+        }
+        const cx = node.type === 'DIODE' || node.type === 'SCHOTTKY' || node.type === 'ZENER' ? w / 2 : 30;
+        if (info.ic !== undefined) {
+            this.text(g, cx, h + 12, 'Ic ' + formatAmps(info.ic), 'electrolab-dc-readout');
+            this.text(g, cx, h + 25, t('region_' + info.region), 'electrolab-dc-readout');
+        } else if (info.id !== undefined) {
+            this.text(g, cx, h + 12, 'Id ' + formatAmps(info.id), 'electrolab-dc-readout');
+            this.text(g, cx, h + 25, t('region_' + info.region), 'electrolab-dc-readout');
+        } else {
+            this.text(g, cx, h + 12, formatVolts(res.voltages[node.id] || 0) + ' · ' +
+                formatAmps(res.currents[node.id] || 0), 'electrolab-dc-readout');
         }
     }
 

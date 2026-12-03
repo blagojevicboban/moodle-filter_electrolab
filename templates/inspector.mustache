@@ -44,6 +44,8 @@
             "fields": [
                 {"key": "resistance", "label": "Resistance", "min": 0.1, "max": 10000000, "step": 10, "value": 1000}
             ],
+            "hasModels": false,
+            "models": [],
             "hasPos": false,
             "posOptions": [],
             "hasClosed": false,
@@ -88,6 +90,14 @@
     <input type="text" class="form-control form-control-sm" data-action="prop-label" value="{{label}}" {{^canEdit}}disabled{{/canEdit}}>
 </label>
 {{/hasLabel}}
+{{#hasModels}}
+<label class="electrolab-field">
+    <span>{{#str}} prop_model, filter_electrolab {{/str}}</span>
+    <select class="custom-select custom-select-sm" data-action="model" {{^canEdit}}disabled{{/canEdit}}>
+        {{#models}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/models}}
+    </select>
+</label>
+{{/hasModels}}
 {{#fields}}
 <label class="electrolab-field">
     <span>{{label}}</span>

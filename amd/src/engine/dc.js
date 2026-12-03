@@ -21,6 +21,11 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {
+    SEMI_TYPES, SEMI_PINS, SEMI_DEFAULTS, SEMI_RANGES, diodeEval, diodeLimit, bjtEval, bjtLimit, bjtRegion, mosEval,
+    steplim,
+} from './semi';
+
 const SCHEMA = 'electrolab-v1';
 const LIMITS = {nodes: 500, wires: 1000};
 const GMIN = 1e-12;
@@ -31,10 +36,14 @@ const FUSE_EPS = 1e-9;
 const LAMP_OVERLOAD = 1.2;
 const OPEN_VOLTAGE = 1e6;
 const OHM_OPEN = 1e9;
+const MAX_NEWTON = 100;
+const VNTOL = 1e-9;
+const RELTOL = 1e-9;
+const FORWARD_CURRENT = 1e-5;
 
 export const TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'GROUND', 'RESISTOR', 'POTENTIOMETER', 'SWITCH', 'SWITCH_SPDT', 'LAMP',
-    'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER',
+    'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', ...SEMI_TYPES,
 ];
 
 // Parts that carry a measured or source current through a branch row of the MNA matrix.
@@ -64,6 +73,7 @@ const PINS = {
     AMMETER: ['p', 'n'],
     WATTMETER: ['vp', 'vn', 'ip', 'in'],
     OHMMETER: ['p', 'n'],
+    ...SEMI_PINS,
 };
 
 /**
@@ -86,6 +96,7 @@ const DEFAULT_PROPS = {
     LAMP: {resistance: 60, ratedPower: 2.4},
     FUSE: {ratedCurrent: 0.5},
     LED: {vf: 2, rOn: 20, maxCurrent: 0.03},
+    ...SEMI_DEFAULTS,
 };
 
 // Allowed range [min, max] of every numeric property; switch positions must be 0 or 1.
@@ -97,6 +108,7 @@ const RANGES = {
     LAMP: {resistance: [0.1, 100000], ratedPower: [0.001, 10000]},
     FUSE: {ratedCurrent: [0.001, 100]},
     LED: {vf: [0.1, 10], rOn: [1, 10000], maxCurrent: [0.001, 1]},
+    ...SEMI_RANGES,
 };
 const SWITCH_PROPS = {SWITCH: 'closed', SWITCH_SPDT: 'pos'};
 
@@ -364,9 +376,79 @@ function stampCurrent(b, na, nb, i) {
 }
 
 /**
+ * Stamp one row of a nonlinear device: current into the terminal at net row = ieq + sum g * (V_p - V_n).
+ *
+ * @param {object} ctx solver context
+ * @param {number} row net index of the terminal (0 = ground, nothing to stamp)
+ * @param {Array<{p: number, n: number, g: number}>} terms linearised dependencies on voltage differences
+ * @param {number} ieq constant part of the linearised current
+ */
+function stampTerminal(ctx, row, terms, ieq) {
+    if (row <= 0) {
+        return;
+    }
+    for (const t of terms) {
+        if (t.p > 0) {
+            ctx.a[row - 1][t.p - 1] += t.g;
+        }
+        if (t.n > 0) {
+            ctx.a[row - 1][t.n - 1] -= t.g;
+        }
+    }
+    ctx.b[row - 1] -= ieq;
+}
+
+/**
+ * Polarity of a transistor: +1 for NPN and NMOS, -1 for PNP and PMOS.
+ *
+ * @param {string} type part type
+ * @returns {number}
+ */
+function polarity(type) {
+    return type === 'PNP' || type === 'PMOS' ? -1 : 1;
+}
+
+/**
+ * Stamp the Newton companion model of a diode, bipolar or field-effect transistor at its junction voltages.
+ *
+ * @param {object} ctx solver context with the nl map of junction voltages
+ * @param {object} node circuit node
+ * @param {Function} net pin name to net index
+ */
+function stampSemi(ctx, node, net) {
+    const {a, b} = ctx;
+    const p = propsOf(node);
+    const v = ctx.nl.get(node.id);
+    const s = polarity(node.type);
+    if (node.type === 'DIODE' || node.type === 'SCHOTTKY' || node.type === 'ZENER') {
+        const ev = diodeEval(node.type, p, v[0]);
+        stampConductance(a, net('a'), net('k'), ev.g);
+        stampCurrent(b, net('a'), net('k'), -(ev.i - ev.g * v[0]));
+    } else if (node.type === 'NPN' || node.type === 'PNP') {
+        const ev = bjtEval(p, v[0], v[1]);
+        const [nb, nc, ne] = [net('b'), net('c'), net('e')];
+        const be = {p: nb, n: ne};
+        const bc = {p: nb, n: nc};
+        const ieqC = s * (ev.ic - ev.dIcBe * v[0] - ev.dIcBc * v[1]);
+        const ieqB = s * (ev.ib - ev.dIbBe * v[0] - ev.dIbBc * v[1]);
+        stampTerminal(ctx, nc, [{...be, g: ev.dIcBe}, {...bc, g: ev.dIcBc}], ieqC);
+        stampTerminal(ctx, nb, [{...be, g: ev.dIbBe}, {...bc, g: ev.dIbBc}], ieqB);
+        stampTerminal(ctx, ne, [{...be, g: -(ev.dIcBe + ev.dIbBe)}, {...bc, g: -(ev.dIcBc + ev.dIbBc)}], -(ieqC + ieqB));
+    } else {
+        const ev = mosEval(p, v[0], v[1]);
+        const [ng, nd, ns] = [net('g'), net('d'), net('s')];
+        const ieq = s * (ev.ids - ev.gm * v[0] - ev.gds * v[1]);
+        const gs = {p: ng, n: ns};
+        const ds = {p: nd, n: ns};
+        stampTerminal(ctx, nd, [{...gs, g: ev.gm}, {...ds, g: ev.gds}], ieq);
+        stampTerminal(ctx, ns, [{...gs, g: -ev.gm}, {...ds, g: -ev.gds}], -ieq);
+    }
+}
+
+/**
  * Stamp the conductances and sources of every non-branch part.
  *
- * @param {object} ctx solver context {a, b, pinNet, leds, fuses}
+ * @param {object} ctx solver context {a, b, pinNet, leds, fuses, nl, zero}
  * @param {object} node circuit node
  */
 function stampNode(ctx, node) {
@@ -410,6 +492,9 @@ function stampNode(ctx, node) {
             }
             break;
         default:
+            if (SEMI_TYPES.includes(node.type) && ctx.nl && !ctx.zero) {
+                stampSemi(ctx, node, net);
+            }
             break;
     }
 }
@@ -424,16 +509,18 @@ function stampNode(ctx, node) {
  * @param {Map<string, boolean>} leds whether each LED is conducting
  * @param {Map<string, boolean>} fuses whether each fuse is blown
  * @param {{p: number, n: number}|null} probe nets to inject a 1 A test current into (all sources zeroed), or null
+ * @param {Map<string, number[]>|null} nl junction voltages of the nonlinear parts, or null when there are none
+ * @param {number} shunt extra conductance from every net to ground (Gmin stepping)
  * @returns {number[]|null} solution vector [V1..VN, Ib0..IbM-1] or null
  */
-function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = null) {
+function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = null, nl = null, shunt = 0) {
     const size = netCount + branches.length;
     const a = Array.from({length: size}, () => new Array(size).fill(0));
     const b = new Array(size).fill(0);
     for (let i = 0; i < netCount; i++) {
-        a[i][i] += GMIN;
+        a[i][i] += GMIN + shunt;
     }
-    const ctx = {a, b, pinNet, leds, fuses, zero: probe !== null};
+    const ctx = {a, b, pinNet, leds, fuses, nl, zero: probe !== null};
     for (const node of circuit.nodes) {
         stampNode(ctx, node);
     }
@@ -488,6 +575,68 @@ function netVoltage(sol, net) {
 }
 
 /**
+ * Round to 9 decimal places (currents of semiconductors) and normalise -0 to 0.
+ *
+ * @param {number} v number
+ * @returns {number}
+ */
+function round9(v) {
+    const r = Math.round(v * 1e9) / 1e9;
+    return r === 0 ? 0 : r;
+}
+
+/**
+ * Readings of a diode, bipolar or field-effect transistor at the solved node voltages.
+ *
+ * @param {object} node circuit node
+ * @param {Function} vOf voltage between two named pins of the node
+ * @returns {{v: number, i: number, power: number, semi: object}}
+ */
+function readSemi(node, vOf) {
+    const p = propsOf(node);
+    const s = polarity(node.type);
+    if (node.type === 'NPN' || node.type === 'PNP') {
+        const vbe = s * vOf('b', 'e');
+        const vbc = s * vOf('b', 'c');
+        const vce = s * vOf('c', 'e');
+        const ev = bjtEval(p, vbe, vbc);
+        const ie = ev.ic + ev.ib;
+        return {
+            v: round6(vce),
+            i: round9(ev.ic),
+            power: round9(vbe * ev.ib + vce * ev.ic),
+            semi: {
+                ib: round9(ev.ib), ic: round9(ev.ic), ie: round9(ie), vbe: round6(vbe), vce: round6(vce),
+                beta: ev.ib > 1e-12 ? Math.round(ev.ic / ev.ib * 1e3) / 1e3 : null,
+                region: bjtRegion(vbe, vbc),
+            },
+        };
+    }
+    if (node.type === 'NMOS' || node.type === 'PMOS') {
+        const vgs = s * vOf('g', 's');
+        const vds = s * vOf('d', 's');
+        const ev = mosEval(p, vgs, vds);
+        return {
+            v: round6(vds),
+            i: round9(ev.ids),
+            power: round9(vds * ev.ids),
+            semi: {id: round9(ev.ids), vgs: round6(vgs), vds: round6(vds), region: ev.region},
+        };
+    }
+    const vd = vOf('a', 'k');
+    const i = diodeEval(node.type, p, vd).i;
+    let region = 'reverse';
+    if (i >= FORWARD_CURRENT) {
+        region = 'forward';
+    } else if (node.type === 'ZENER' && i <= -FORWARD_CURRENT) {
+        region = 'breakdown';
+    }
+    const power = vd * i;
+    const overload = node.type === 'ZENER' ? power > p.maxPower : i > p.maxCurrent;
+    return {v: round6(vd), i: round9(i), power: round9(power), semi: {region, overload}};
+}
+
+/**
  * Voltage, current and special results of one part from a converged solution.
  *
  * @param {object} ctx {pinNet, sol, branchIdx, leds, fuses}
@@ -533,7 +682,7 @@ function readPart(ctx, node) {
             return {v: round6(v), i: round6(on ? Math.max(0, (v - p.vf) / p.rOn) : 0)};
         }
         default:
-            return null;
+            return SEMI_TYPES.includes(node.type) ? readSemi(node, vOf) : null;
     }
 }
 
@@ -551,6 +700,7 @@ function collectResults(circuit, ctx) {
     });
     const out = {
         status: 'ok', voltages: {}, currents: {}, powers: {}, pinVoltages, leds: {}, lamps: {}, fuses: {}, resistances: {},
+        semis: {},
     };
     for (const node of circuit.nodes) {
         if (node.type === 'OHMMETER') {
@@ -564,6 +714,9 @@ function collectResults(circuit, ctx) {
         const p = propsOf(node);
         out.voltages[node.id] = r.v;
         out.currents[node.id] = r.i;
+        if (r.semi) {
+            out.semis[node.id] = r.semi;
+        }
         if (r.power !== undefined) {
             out.powers[node.id] = r.power;
         } else if (POWER_TYPES.includes(node.type)) {
@@ -619,14 +772,120 @@ function updateStates(circuit, pinNet, sol, leds, fuses) {
 }
 
 /**
+ * Junction voltages of a nonlinear part, normalised to NPN / NMOS polarity, from a solution vector.
+ *
+ * @param {object} node circuit node
+ * @param {Map<string, number>} pinNet net index by pin key
+ * @param {number[]} sol solution vector
+ * @returns {number[]}
+ */
+function junctionVoltages(node, pinNet, sol) {
+    const vOf = (pa, pb) => netVoltage(sol, pinNet.get(node.id + ':' + pa)) - netVoltage(sol, pinNet.get(node.id + ':' + pb));
+    const s = polarity(node.type);
+    if (node.type === 'NPN' || node.type === 'PNP') {
+        return [s * vOf('b', 'e'), s * vOf('b', 'c')];
+    }
+    if (node.type === 'NMOS' || node.type === 'PMOS') {
+        return [s * vOf('g', 's'), s * vOf('d', 's')];
+    }
+    return [vOf('a', 'k')];
+}
+
+/**
+ * Limit the change of the junction voltages of one part between two Newton iterations.
+ *
+ * @param {object} node circuit node
+ * @param {number[]} vnew voltages from the latest solution
+ * @param {number[]} vold voltages the latest solution was linearised at
+ * @returns {number[]}
+ */
+function limitJunctions(node, vnew, vold) {
+    const p = propsOf(node);
+    if (node.type === 'NPN' || node.type === 'PNP') {
+        return bjtLimit(p, vnew, vold);
+    }
+    if (node.type === 'NMOS' || node.type === 'PMOS') {
+        return [steplim(vnew[0], vold[0]), steplim(vnew[1], vold[1])];
+    }
+    return [diodeLimit(node.type, p, vnew[0], vold[0])];
+}
+
+/**
+ * Newton-Raphson iteration of the nonlinear parts for fixed LED and fuse states.
+ *
+ * @param {object} circuit validated DC circuit
+ * @param {object} base {pinNet, netCount, branches}
+ * @param {object} states {leds, fuses, nl}: nl holds the junction voltages and is updated in place
+ * @param {number} shunt extra conductance from every net to ground
+ * @returns {{sol: number[]|null, noConv: boolean, problem: string}}
+ */
+function newtonSolve(circuit, base, states, shunt) {
+    const {pinNet, netCount, branches} = base;
+    const {leds, fuses, nl} = states;
+    const parts = circuit.nodes.filter((n) => nl.has(n.id));
+    let problem = '';
+    for (let iter = 0; iter < MAX_NEWTON; iter++) {
+        const sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, nl, shunt);
+        if (!sol) {
+            return {sol: null, noConv: false, problem: ''};
+        }
+        let done = true;
+        let worst = 0;
+        for (const node of parts) {
+            const vold = nl.get(node.id);
+            const vnew = junctionVoltages(node, pinNet, sol);
+            const vlim = limitJunctions(node, vnew, vold);
+            for (let k = 0; k < vnew.length; k++) {
+                const change = Math.abs(vnew[k] - vold[k]);
+                const moving = vlim[k] !== vnew[k] || change > VNTOL + RELTOL * Math.max(Math.abs(vnew[k]), Math.abs(vold[k]));
+                done = done && !moving;
+                if (moving && change > worst) {
+                    worst = change;
+                    problem = node.id;
+                }
+            }
+            nl.set(node.id, vlim);
+        }
+        if (done) {
+            return {sol, noConv: false, problem: ''};
+        }
+    }
+    return {sol: null, noConv: true, problem};
+}
+
+/**
+ * Newton solve with Gmin stepping as the fallback when the direct start does not settle.
+ *
+ * @param {object} circuit validated DC circuit
+ * @param {object} base {pinNet, netCount, branches}
+ * @param {object} states {leds, fuses, nl}
+ * @returns {{sol: number[]|null, noConv: boolean, problem: string}}
+ */
+function solveNonlinear(circuit, base, states) {
+    let r = newtonSolve(circuit, base, states, 0);
+    if (r.sol || !r.noConv) {
+        return r;
+    }
+    states.nl.forEach((v, id) => states.nl.set(id, v.map(() => 0)));
+    for (let e = -2; e >= -11; e--) {
+        r = newtonSolve(circuit, base, states, Math.pow(10, e));
+        if (!r.sol) {
+            return r;
+        }
+    }
+    return newtonSolve(circuit, base, states, 0);
+}
+
+/**
  * Solve a validated DC circuit.
  *
  * @param {object} circuit validated DC circuit
- * @returns {object} {status, voltages, currents, powers, pinVoltages, leds, lamps, fuses}
+ * @returns {object} {status, voltages, currents, powers, pinVoltages, leds, lamps, fuses, resistances, semis, problem}
  */
 export function solveCircuit(circuit) {
     const empty = (status) => ({
         status, voltages: {}, currents: {}, powers: {}, pinVoltages: {}, leds: {}, lamps: {}, fuses: {}, resistances: {},
+        semis: {}, problem: '',
     });
     const {hasGround, pinNet, netCount} = buildNets(circuit);
     if (!hasGround) {
@@ -635,10 +894,20 @@ export function solveCircuit(circuit) {
     const branches = circuit.nodes.filter((n) => BRANCH_PINS[n.type]);
     const leds = new Map(circuit.nodes.filter((n) => n.type === 'LED').map((n) => [n.id, false]));
     const fuses = new Map(circuit.nodes.filter((n) => n.type === 'FUSE').map((n) => [n.id, false]));
+    const nl = new Map(circuit.nodes.filter((n) => SEMI_TYPES.includes(n.type)).map((n) => [n.id, n.type === 'NPN' ||
+        n.type === 'PNP' || n.type === 'NMOS' || n.type === 'PMOS' ? [0, 0] : [0]]));
     const maxIter = Math.max(20, 2 * (leds.size + fuses.size) + 4);
     let sol = null;
     for (let iter = 0; iter < maxIter; iter++) {
-        sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses);
+        if (nl.size) {
+            const r = solveNonlinear(circuit, {pinNet, netCount, branches}, {leds, fuses, nl});
+            if (r.noConv) {
+                return {...empty('no_convergence'), problem: r.problem};
+            }
+            sol = r.sol;
+        } else {
+            sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses);
+        }
         if (!sol) {
             return empty('short_circuit');
         }
@@ -679,6 +948,9 @@ export function runCase(testCase) {
     };
     if (Object.keys(res.resistances).length) {
         out.resistances = res.resistances;
+    }
+    if (Object.keys(res.semis).length) {
+        out.semis = res.semis;
     }
     return out;
 }

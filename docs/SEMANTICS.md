@@ -72,3 +72,30 @@ an ohmmeter.
 number within `tolerance` (absolute) or `tolerancePct` (percent of the expected value); `led_lit`, `led_safe`, `fuse_blown`,
 `lamp_lit`, `lamp_safe` compare a boolean. The potentiometer position and the switch states are runtime state and may be
 changed by the student; every other property of a locked part is checked against the template.
+
+## 7. Semiconductors (phase S)
+
+Diode, Schottky, Zener, NPN, PNP, N- and P-channel MOSFET are nonlinear: when a circuit contains any of them the solver runs a
+Newton-Raphson loop around the linear stamps of section 1 to 4 (`engine/semi.js` holds the device equations, `engine/dc.js`
+the loop; `qtype_electrolab\local\semi_models` and `dc_simulator` mirror both).
+
+- Diode: $I = I_s (e^{V / (n V_T)} - 1)$, thermal voltage $V_T = kT/q$ at `temp`, saturation current scaled with temperature
+  (XTI 3, Eg 1.11 eV). The Zener adds a reverse branch with knee at `vz` ($n = 2$). Region: `forward` at 10 uA or more, `breakdown`
+  at -10 uA or less (Zener only), otherwise `reverse`. `overload`: current above `maxCurrent` (Zener: power above `maxPower`).
+- BJT: transport (Ebers-Moll) model with `bf`, `br`, Early voltage `va` (0 = off). PNP is the same model with all voltages and
+  currents mirrored. Region from the signs of $V_{BE}$ and $V_{BC}$: `cutoff`, `active`, `saturation` (inverse active counts as
+  saturation).
+- MOSFET: square-law level 1 with `vth`, `k` (A/V^2) and `lambda`; regions `cutoff`, `triode`, `saturation`. PMOS is mirrored.
+- The exponential is continued linearly above 40 so it never overflows; junction voltage steps are limited (pnjlim). Convergence
+  needs every junction to move less than 1e-9 + 1e-9 * |V| between iterations, at most 100 iterations. If that fails the
+  solve is repeated with a stepped Gmin (1e-3 down to 1e-12 S across every junction); still failing: status `no_convergence`
+  and `problem` names the worst part. LEDs stay piecewise linear and the ohmmeter ignores semiconductors.
+- Results per part: `semis[id]` with `region` and `overload` (diodes), `ib ic ie vbe vce beta region` (BJT), `id vgs vds
+  region` (MOSFET). `voltages` and `currents` hold $V_{AK}$ and diode current, $V_{CE}$ and $I_C$, or $V_{DS}$ and $I_D$.
+  Currents are rounded to 9 decimals, voltages to 6.
+- Part-number presets (`SEMI_MODELS`, e.g. 1N4148, BC547, 2N7000) fill the numeric properties; editing one of them switches the
+  part to custom values.
+- Golden corpus `golden-semi` (39 cases) is compared with tolerance 1e-9 + 1e-5 relative between JavaScript and PHP.
+
+Verifier metrics for semiconductors: `region` (expected is the region string) and `semi_value` (node given as `node:key`, key
+one of `ic vce ib vbe id vgs vds`, compared with `tolerance` or `tolerancePct`). `voltage` and `current` also work.

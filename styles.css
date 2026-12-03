@@ -212,6 +212,13 @@
     stroke-linejoin: round;
 }
 
+.electrolab-svg .electrolab-dc-solid {
+    fill: var(--el-line);
+    stroke: var(--el-line);
+    stroke-width: 1;
+    stroke-linejoin: round;
+}
+
 .electrolab-svg .electrolab-dc-sign {
     font-size: 13px;
     font-weight: 700;

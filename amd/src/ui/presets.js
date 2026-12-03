@@ -42,6 +42,14 @@ function build(id, nodes, wires) {
     };
 }
 
+const DIODE_1N4148 = {model: '1N4148', is: 2.52e-9, n: 1.752, temp: 27, maxCurrent: 0.2};
+const ZENER_5V1 = {model: 'BZX55 5V1', is: 2.52e-9, n: 1.752, temp: 27, vz: 5.1, izt: 0.005, maxPower: 0.5};
+const NPN_FLAT = {bf: 100, va: 0, model: undefined};
+const NPN_BC547 = {model: 'BC547', is: 7e-15, bf: 300, br: 5, va: 80, temp: 27};
+const MOS_2N7000 = {vth: 2.1, k: 0.2, lambda: 0.02};
+const MOS_N = {vth: 1, k: 0.002, lambda: 0};
+const MOS_P = {vth: 1, k: 0.002, lambda: 0};
+
 const BUILDERS = {
     'ohms_law': () => build('ohms_law', [
         {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'V1', x: 40, y: 120, props: {voltage: 5}},
@@ -153,6 +161,86 @@ const BUILDERS = {
         {id: 'om1', type: 'OHMMETER', label: 'Rth', x: 440, y: 140},
         {id: 'gnd', type: 'GROUND', x: 180, y: 200},
     ], ['v1:p>r1:a', 'r1:b>r2:a', 'r2:b>v1:n', 'v1:n>gnd:gnd', 'r2:a>vm1:p', 'r2:b>vm1:n', 'r2:a>om1:p', 'r2:b>om1:n']),
+    'diode_forward': () => build('diode_forward', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'V1', x: 40, y: 120, props: {voltage: 5}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', x: 160, y: 40, props: {resistance: 330}},
+        {id: 'd1', type: 'DIODE', label: 'D1', x: 300, y: 40, props: DIODE_1N4148},
+        {id: 'vm1', type: 'VOLTMETER', label: 'Vf', x: 310, y: 140},
+        {id: 'gnd', type: 'GROUND', x: 180, y: 200},
+    ], ['v1:p>r1:a', 'r1:b>d1:a', 'd1:k>v1:n', 'v1:n>gnd:gnd', 'd1:a>vm1:p', 'd1:k>vm1:n']),
+    'zener_regulator': () => build('zener_regulator', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'V1', x: 40, y: 120, props: {voltage: 12}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', x: 160, y: 40, props: {resistance: 470}},
+        {id: 'z1', type: 'ZENER', label: 'DZ1', x: 300, y: 120, props: ZENER_5V1},
+        {id: 'rl', type: 'RESISTOR', label: 'RL', x: 440, y: 120, props: {resistance: 1000}},
+        {id: 'vm1', type: 'VOLTMETER', label: 'Vout', x: 440, y: 40},
+        {id: 'gnd', type: 'GROUND', x: 300, y: 220},
+    ], ['v1:p>r1:a', 'r1:b>z1:k', 'z1:a>v1:n', 'v1:n>gnd:gnd', 'r1:b>rl:a', 'rl:b>z1:a', 'rl:a>vm1:p', 'rl:b>vm1:n']),
+    'npn_switch': () => build('npn_switch', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'Vcc', x: 40, y: 160, props: {voltage: 5}},
+        {id: 'v2', type: 'VOLTAGE_SOURCE', label: 'Vin', x: 40, y: 280, props: {voltage: 5}},
+        {id: 'rb', type: 'RESISTOR', label: 'RB', x: 140, y: 280, props: {resistance: 4700}},
+        {id: 'rc', type: 'RESISTOR', label: 'RC', x: 260, y: 40, props: {resistance: 330}},
+        {id: 'd1', type: 'LED', label: 'D1', x: 260, y: 120},
+        {id: 'q1', type: 'NPN', label: 'Q1', x: 300, y: 200, props: NPN_BC547},
+        {id: 'gnd', type: 'GROUND', x: 200, y: 400},
+    ], ['v1:p>rc:a', 'rc:b>d1:a', 'd1:k>q1:c', 'v2:p>rb:a', 'rb:b>q1:b', 'q1:e>gnd:gnd', 'v1:n>gnd:gnd',
+        'v2:n>gnd:gnd']),
+    'bjt_fixed_bias': () => build('bjt_fixed_bias', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'Vcc', x: 40, y: 160, props: {voltage: 10}},
+        {id: 'rb', type: 'RESISTOR', label: 'RB', x: 140, y: 80, props: {resistance: 1000000}},
+        {id: 'rc', type: 'RESISTOR', label: 'RC', x: 260, y: 40, props: {resistance: 4700}},
+        {id: 'q1', type: 'NPN', label: 'Q1', x: 300, y: 120, props: Object.assign({}, NPN_BC547, NPN_FLAT)},
+        {id: 'vm1', type: 'VOLTMETER', label: 'Vce', x: 440, y: 140},
+        {id: 'gnd', type: 'GROUND', x: 200, y: 300},
+    ], ['v1:p>rb:a', 'v1:p>rc:a', 'rb:b>q1:b', 'rc:b>q1:c', 'q1:e>gnd:gnd', 'v1:n>gnd:gnd', 'q1:c>vm1:p', 'q1:e>vm1:n']),
+    'bjt_divider_bias': () => build('bjt_divider_bias', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'Vcc', x: 40, y: 160, props: {voltage: 12}},
+        {id: 'r1', type: 'RESISTOR', label: 'R1', x: 140, y: 40, props: {resistance: 47000}},
+        {id: 'r2', type: 'RESISTOR', label: 'R2', x: 140, y: 200, props: {resistance: 10000}},
+        {id: 'rc', type: 'RESISTOR', label: 'RC', x: 300, y: 40, props: {resistance: 2200}},
+        {id: 'q1', type: 'NPN', label: 'Q1', x: 340, y: 120, props: Object.assign({}, NPN_BC547, NPN_FLAT)},
+        {id: 're', type: 'RESISTOR', label: 'RE', x: 340, y: 240, props: {resistance: 1000}},
+        {id: 'vm1', type: 'VOLTMETER', label: 'Vce', x: 480, y: 160},
+        {id: 'gnd', type: 'GROUND', x: 240, y: 340},
+    ], ['v1:p>r1:a', 'v1:p>rc:a', 'r1:b>q1:b', 'r2:a>q1:b', 'rc:b>q1:c', 'q1:e>re:a', 're:b>gnd:gnd', 'r2:b>gnd:gnd',
+        'v1:n>gnd:gnd', 'q1:c>vm1:p', 'q1:e>vm1:n']),
+    'emitter_follower': () => build('emitter_follower', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'Vcc', x: 40, y: 80, props: {voltage: 12}},
+        {id: 'v2', type: 'VOLTAGE_SOURCE', label: 'Vin', x: 40, y: 240, props: {voltage: 5}},
+        {id: 'q1', type: 'NPN', label: 'Q1', x: 240, y: 120, props: Object.assign({}, NPN_BC547, NPN_FLAT)},
+        {id: 're', type: 'RESISTOR', label: 'RE', x: 240, y: 240, props: {resistance: 1000}},
+        {id: 'vm1', type: 'VOLTMETER', label: 'Vout', x: 400, y: 240},
+        {id: 'gnd', type: 'GROUND', x: 160, y: 340},
+    ], ['v1:p>q1:c', 'v2:p>q1:b', 'q1:e>re:a', 're:b>gnd:gnd', 'v1:n>gnd:gnd', 'v2:n>gnd:gnd', 're:a>vm1:p', 're:b>vm1:n']),
+    'current_mirror': () => build('current_mirror', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'V1', x: 40, y: 160, props: {voltage: 10}},
+        {id: 'rr', type: 'RESISTOR', label: 'Rref', x: 140, y: 40, props: {resistance: 9300}},
+        {id: 'rl', type: 'RESISTOR', label: 'RL', x: 320, y: 40, props: {resistance: 2000}},
+        {id: 'q1', type: 'NPN', label: 'Q1', x: 140, y: 140, props: Object.assign({}, NPN_BC547, NPN_FLAT)},
+        {id: 'q2', type: 'NPN', label: 'Q2', x: 320, y: 140, props: Object.assign({}, NPN_BC547, NPN_FLAT)},
+        {id: 'am1', type: 'AMMETER', label: 'Iout', x: 440, y: 40},
+        {id: 'gnd', type: 'GROUND', x: 240, y: 300},
+    ], ['v1:p>rr:a', 'v1:p>rl:a', 'rr:b>q1:c', 'rr:b>q1:b', 'q1:b>q2:b', 'q1:e>gnd:gnd', 'q2:e>gnd:gnd',
+        'v1:n>gnd:gnd', 'rl:b>am1:p', 'q2:c>am1:n']),
+    'mosfet_switch': () => build('mosfet_switch', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'Vdd', x: 40, y: 160, props: {voltage: 10}},
+        {id: 'v2', type: 'VOLTAGE_SOURCE', label: 'Vgs', x: 40, y: 280, props: {voltage: 5}},
+        {id: 'rd', type: 'RESISTOR', label: 'RD', x: 260, y: 40, props: {resistance: 1000}},
+        {id: 'm1', type: 'NMOS', label: 'M1', x: 300, y: 160, props: Object.assign({}, MOS_2N7000, {model: '2N7000'})},
+        {id: 'vm1', type: 'VOLTMETER', label: 'Vds', x: 440, y: 180},
+        {id: 'gnd', type: 'GROUND', x: 200, y: 400},
+    ], ['v1:p>rd:a', 'rd:b>m1:d', 'v2:p>m1:g', 'm1:s>gnd:gnd', 'v1:n>gnd:gnd', 'v2:n>gnd:gnd', 'm1:d>vm1:p', 'm1:s>vm1:n']),
+    'cmos_inverter': () => build('cmos_inverter', [
+        {id: 'v1', type: 'VOLTAGE_SOURCE', label: 'Vdd', x: 40, y: 120, props: {voltage: 5}},
+        {id: 'v2', type: 'VOLTAGE_SOURCE', label: 'Vin', x: 40, y: 280, props: {voltage: 2.5}},
+        {id: 'mp', type: 'PMOS', label: 'M1', x: 260, y: 80, props: Object.assign({}, MOS_P, {model: undefined})},
+        {id: 'mn', type: 'NMOS', label: 'M2', x: 260, y: 200, props: Object.assign({}, MOS_N, {model: undefined})},
+        {id: 'rl', type: 'RESISTOR', label: 'RL', x: 420, y: 140, props: {resistance: 100000}},
+        {id: 'vm1', type: 'VOLTMETER', label: 'Vout', x: 520, y: 200},
+        {id: 'gnd', type: 'GROUND', x: 200, y: 400},
+    ], ['v1:p>mp:s', 'v2:p>mp:g', 'v2:p>mn:g', 'mp:d>mn:d', 'mn:s>gnd:gnd', 'mp:d>rl:a', 'rl:b>gnd:gnd',
+        'v1:n>gnd:gnd', 'v2:n>gnd:gnd', 'mp:d>vm1:p', 'mn:s>vm1:n']),
 };
 
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
@@ -171,6 +259,15 @@ export const PRESETS = [
     {id: 'lamp_power', group: 'dc'},
     {id: 'max_power', group: 'dc'},
     {id: 'thevenin', group: 'dc'},
+    {id: 'diode_forward', group: 'semi'},
+    {id: 'zener_regulator', group: 'semi'},
+    {id: 'npn_switch', group: 'semi'},
+    {id: 'bjt_fixed_bias', group: 'semi'},
+    {id: 'bjt_divider_bias', group: 'semi'},
+    {id: 'emitter_follower', group: 'semi'},
+    {id: 'current_mirror', group: 'semi'},
+    {id: 'mosfet_switch', group: 'semi'},
+    {id: 'cmos_inverter', group: 'semi'},
 ];
 
 /**

@@ -39,6 +39,13 @@ const SIZES = {
     LAMP: {w: 60, h: 40},
     FUSE: {w: 80, h: 40},
     WATTMETER: {w: 60, h: 60},
+    DIODE: {w: 80, h: 40},
+    SCHOTTKY: {w: 80, h: 40},
+    ZENER: {w: 80, h: 40},
+    NPN: {w: 60, h: 80},
+    PNP: {w: 60, h: 80},
+    NMOS: {w: 60, h: 80},
+    PMOS: {w: 60, h: 80},
     GROUND: {w: 40, h: 40},
     NOTE: {w: 120, h: 40},
 };
@@ -48,6 +55,10 @@ const PIN_POSITIONS = {
     POTENTIOMETER: {a: {x: 0, y: 20}, b: {x: 80, y: 20}, w: {x: 40, y: 0}},
     SWITCH_SPDT: {c: {x: 0, y: 30}, a: {x: 80, y: 10}, b: {x: 80, y: 50}},
     WATTMETER: {ip: {x: 0, y: 30}, 'in': {x: 60, y: 30}, vp: {x: 18, y: 60}, vn: {x: 42, y: 60}},
+    NPN: {b: {x: 0, y: 40}, c: {x: 40, y: 0}, e: {x: 40, y: 80}},
+    PNP: {b: {x: 0, y: 40}, c: {x: 40, y: 0}, e: {x: 40, y: 80}},
+    NMOS: {g: {x: 0, y: 40}, d: {x: 40, y: 0}, s: {x: 40, y: 80}},
+    PMOS: {g: {x: 0, y: 40}, d: {x: 40, y: 0}, s: {x: 40, y: 80}},
 };
 
 /**
