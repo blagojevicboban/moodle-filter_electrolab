@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.0 (2026-12-03)
+
+- Phase C, AC circuits: complex analysis of linear circuits at one frequency (phasors with magnitude and angle, peak or RMS
+  display, impedance as R + jX and in polar form, active, reactive and apparent power and cos phi for every part) and frequency
+  sweeps from 1 mHz to 1 GHz with the Bode plot (gain in dB and unwrapped phase), the -3 dB frequencies, resonance peak,
+  bandwidth and quality factor.
+- AC panel under the circuit: table of phasors, impedances and powers, phasor diagram of up to four voltages and currents,
+  power triangle of the generator, Bode plot with a cursor. Settings are saved in the circuit.
+- New part: transformer, either coupled coils (primary inductance, turns ratio, coupling factor) or an ideal transformer.
+- Nine new exercises: RC low-pass, CR high-pass, series resonance, band-pass, parallel resonance, Wien bridge, coil and
+  power factor, power factor correction, loaded transformer.
+- The generator amplitude can now be up to 1000 V (mains peak voltage).
+- Question type: check `ac_measure` for phasor, impedance and power values at a frequency and for sweep results (gain, phase,
+  -3 dB frequency, bandwidth, Q); the builder creates the checks from the AC panel.
+- Golden corpus of 21 AC cases shared by JavaScript and PHP, plus closed-form checks (docs/SEMANTICS.md section 9).
+
 ## 0.4.0 (2026-12-03)
 
 - Phase B, transients: capacitor, inductor, wave generator (sine, square, triangle, pulse) and timed switch. Fixed-step time

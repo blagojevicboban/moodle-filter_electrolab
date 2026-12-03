@@ -25,6 +25,7 @@ import Templates from 'core/templates';
 import Notification from 'core/notification';
 import {Canvas} from './canvas';
 import {Scope, DYNAMIC} from './scope';
+import {AcPanel} from './acpanel';
 import {History} from './history';
 import {PRESETS, getPreset} from './presets';
 import {sizeOf, GRID} from './geometry';
@@ -58,6 +59,7 @@ const DEFAULTS = {
     INDUCTOR: {label: 'L', props: {inductance: 1e-3, i0: 0}},
     WAVE_SOURCE: {label: 'G', props: {shape: 0, amplitude: 5, offset: 0, frequency: 1000, duty: 0.5, phase: 0}},
     SWITCH_TIMED: {label: 'S', props: {closed: 0, t1: 0.001, t2: -1}},
+    TRANSFORMER: {label: 'T', props: {l1: 0.1, ratio: 1, k: 0.99, ideal: 0}},
     DIODE: {label: 'D', props: Object.assign({model: '1N4148'}, SEMI_DEFAULTS.DIODE)},
     SCHOTTKY: {label: 'D', props: Object.assign({model: '1N5819'}, SEMI_DEFAULTS.SCHOTTKY, SEMI_MODELS.SCHOTTKY['1N5819'])},
     ZENER: {label: 'DZ', props: Object.assign({model: 'BZX55 5V1'}, SEMI_DEFAULTS.ZENER)},
@@ -107,11 +109,16 @@ const FIELDS = {
         {key: 'i0', str: 'prop_i0', min: -100, max: 100, step: 'any'},
     ],
     WAVE_SOURCE: [
-        {key: 'amplitude', str: 'prop_amplitude', min: 0, max: 100, step: 'any'},
+        {key: 'amplitude', str: 'prop_amplitude', min: 0, max: 1000, step: 'any'},
         {key: 'offset', str: 'prop_offset', min: -100, max: 100, step: 'any'},
         {key: 'frequency', str: 'prop_frequency', min: 0.001, max: 1e8, step: 'any'},
         {key: 'duty', str: 'prop_duty', min: 0, max: 1, step: 0.05},
         {key: 'phase', str: 'prop_phase', min: -360, max: 360, step: 1},
+    ],
+    TRANSFORMER: [
+        {key: 'l1', str: 'prop_l1', min: 1e-9, max: 100, step: 'any'},
+        {key: 'ratio', str: 'prop_ratio', min: 0.01, max: 100, step: 'any'},
+        {key: 'k', str: 'prop_coupling', min: 0.01, max: 0.9999, step: 0.01},
     ],
     SWITCH_TIMED: [
         {key: 't1', str: 'prop_t1', min: -1, max: 1000000, step: 'any'},
@@ -196,10 +203,11 @@ export class Workspace {
             return;
         }
         this.regions = {};
-        ['canvas', 'inspector', 'analysis', 'scope', 'status'].forEach((name) => {
+        ['canvas', 'inspector', 'analysis', 'scope', 'ac', 'status'].forEach((name) => {
             this.regions[name] = this.root.querySelector(`[data-region="${name}"]`);
         });
         this.scope = this.regions.scope ? new Scope(this.regions.scope, {onSettings: (tran) => this.setTran(tran)}) : null;
+        this.ac = this.regions.ac ? new AcPanel(this.regions.ac, {onSettings: (ac) => this.setAc(ac)}) : null;
         this.scopeTimer = 0;
         this.canvas = new Canvas(this.regions.canvas, {
             editable: this.editable,
@@ -303,6 +311,9 @@ export class Workspace {
         window.clearTimeout(this.scopeTimer);
         this.scopeTimer = window.setTimeout(() => {
             this.scope.update(this.circuit).catch(Notification.exception);
+            if (this.ac) {
+                this.ac.update(this.circuit).catch(Notification.exception);
+            }
         }, 120);
     }
 
@@ -316,6 +327,19 @@ export class Workspace {
             return;
         }
         this.circuit.meta = Object.assign({}, this.circuit.meta, {tran});
+        this.commit();
+    }
+
+    /**
+     * Save new AC panel settings in the circuit.
+     *
+     * @param {object} ac frequency, sweep range, output signal and phasor choice
+     */
+    setAc(ac) {
+        if (!this.editable && !this.lockable) {
+            return;
+        }
+        this.circuit.meta = Object.assign({}, this.circuit.meta, {ac});
         this.commit();
     }
 
@@ -842,12 +866,7 @@ export class Workspace {
                 {value: 0, label: t('spdt_a'), selected: p.pos === 0},
                 {value: 1, label: t('spdt_b'), selected: p.pos === 1},
             ],
-            selects: node.type === 'WAVE_SOURCE' ? [{
-                key: 'shape', label: t('prop_shape'),
-                options: ['sine', 'square', 'triangle', 'pulse'].map((name, i) => ({
-                    value: i, label: t('wave_' + name), selected: p.shape === i,
-                })),
-            }] : [],
+            selects: this.selectsOf(node, p),
             hasClosed: node.type === 'SWITCH' || node.type === 'SWITCH_TIMED',
             closedLabel: t(node.type === 'SWITCH_TIMED' ? 'prop_closed_initial' : 'prop_closed'),
             closedOptions: [
@@ -856,6 +875,33 @@ export class Workspace {
             ],
             pins: this.pinSelectsContext(node),
         };
+    }
+
+    /**
+     * Drop-down properties of a part: the waveform of a generator, the model of a transformer.
+     *
+     * @param {object} node circuit node
+     * @param {object} p properties with defaults
+     * @returns {object[]} selects for the inspector template
+     */
+    selectsOf(node, p) {
+        if (node.type === 'WAVE_SOURCE') {
+            return [{
+                key: 'shape', label: t('prop_shape'),
+                options: ['sine', 'square', 'triangle', 'pulse'].map((name, i) => ({
+                    value: i, label: t('wave_' + name), selected: p.shape === i,
+                })),
+            }];
+        }
+        if (node.type === 'TRANSFORMER') {
+            return [{
+                key: 'ideal', label: t('prop_ideal'),
+                options: [0, 1].map((v) => ({
+                    value: v, label: t(v ? 'transformer_ideal' : 'transformer_real'), selected: p.ideal === v,
+                })),
+            }];
+        }
+        return [];
     }
 
     /**

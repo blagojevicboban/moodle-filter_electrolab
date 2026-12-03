@@ -28,6 +28,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {PRESETS, getPreset} from '../../amd/src/ui/presets.js';
 import {validateCircuit, solveCircuit} from '../../amd/src/engine/dc.js';
+import {analyzeAc, sweepAc} from '../../amd/src/engine/ac.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const lang = fs.readFileSync(path.join(root, 'lang', 'en', 'filter_electrolab.php'), 'utf8');
@@ -91,4 +92,34 @@ test('power balance: delivered power equals dissipated power', () => {
     const sources = res.powers.v1;
     const loads = res.powers.r1 + res.powers.r2 + res.powers.rl;
     assert.ok(Math.abs(sources - loads) < 1e-5);
+});
+
+test('phase C presets give the values in their descriptions', () => {
+    const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, a + ' vs ' + b);
+    const at = (id) => {
+        const c = getPreset(id);
+        return {c, ac: c.meta.ac, r: analyzeAc(c, {frequency: c.meta.ac.frequency})};
+    };
+    let {r} = at('ac_rc_lowpass');
+    near(r.voltages.c1.mag, 3.54, 0.005);
+    near(r.voltages.c1.deg, -45, 0.01);
+    ({r} = at('ac_series_resonance'));
+    near(r.currents.r1.mag, 1, 1e-3);
+    near(r.voltages.c1.mag, 100, 0.1);
+    ({r} = at('ac_wien_bridge'));
+    near(r.voltages.r2.mag, 3, 1e-3);
+    ({r} = at('ac_coil_pf'));
+    near(r.powers.w1.p, 840, 1);
+    near(r.powers.w1.q, 879, 1);
+    near(r.powers.w1.pf, 0.69, 0.005);
+    ({r} = at('ac_pf_correction'));
+    near(r.powers.w1.pf, 0.99, 0.005);
+    near(r.currents.w1.mag, 5.2, 0.01);
+    ({r} = at('ac_transformer'));
+    near(r.voltages.t1.mag, 9.78, 0.01);
+    near(r.voltages['t1:s'].mag, 4.62, 0.01);
+    const c = getPreset('ac_bandpass');
+    const sw = sweepAc(c, {fstart: 100, fstop: 100000, perDecade: 100, out: 'v:r1'});
+    near(sw.bandwidth, 748, 15);
+    near(sw.q, 6.7, 0.2);
 });

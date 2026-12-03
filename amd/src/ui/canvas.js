@@ -427,6 +427,7 @@ export class Canvas {
             LAMP: 'drawLamp',
             FUSE: 'drawFuse',
             WATTMETER: 'drawWattmeter',
+            TRANSFORMER: 'drawTransformer',
         };
         if (SEMI_TYPES.includes(node.type)) {
             this.drawSemi(g, node, w, h, res);
@@ -583,6 +584,22 @@ export class Canvas {
         svgEl('circle', {'cx': 30, 'cy': 30, 'r': 22, 'class': 'electrolab-body dc-meter'}, g);
         this.text(g, 30, 35, 'W', 'electrolab-type');
         this.text(g, 30, h + 12, res ? formatWatts(res.powers[node.id] || 0) : '\u2014', 'electrolab-dc-readout');
+    }
+
+    /**
+     * Draw a transformer: two coils, the core between them, dots at the first pins and the turns ratio.
+     *
+     * @param {object} c drawing context {g, node, h, p, stroke}
+     */
+    drawTransformer(c) {
+        const {g, h, p, stroke} = c;
+        stroke('M0,20 H20 M0,60 H20 M60,20 H80 M60,60 H80');
+        stroke('M20,20 a8,10 0 0 1 0,20 a8,10 0 0 1 0,20 M60,20 a8,10 0 0 0 0,20 a8,10 0 0 0 0,20');
+        stroke('M38,12 V68 M42,12 V68');
+        svgEl('circle', {'cx': 12, 'cy': 26, 'r': 2.5, 'class': 'electrolab-dc-dot'}, g);
+        svgEl('circle', {'cx': 68, 'cy': 26, 'r': 2.5, 'class': 'electrolab-dc-dot'}, g);
+        svgEl('rect', {'x': 20, 'y': 8, 'width': 40, 'height': 64, 'fill': 'transparent'}, g);
+        this.text(g, 40, h + 12, Number(p.ratio) + ':1', 'electrolab-dc-readout');
     }
 
     /**

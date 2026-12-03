@@ -50,6 +50,7 @@ const SIZES = {
     INDUCTOR: {w: 80, h: 40},
     WAVE_SOURCE: {w: 60, h: 40},
     SWITCH_TIMED: {w: 80, h: 40},
+    TRANSFORMER: {w: 80, h: 80},
     GROUND: {w: 40, h: 40},
     NOTE: {w: 120, h: 40},
 };
@@ -59,6 +60,7 @@ const PIN_POSITIONS = {
     POTENTIOMETER: {a: {x: 0, y: 20}, b: {x: 80, y: 20}, w: {x: 40, y: 0}},
     SWITCH_SPDT: {c: {x: 0, y: 30}, a: {x: 80, y: 10}, b: {x: 80, y: 50}},
     WATTMETER: {ip: {x: 0, y: 30}, 'in': {x: 60, y: 30}, vp: {x: 18, y: 60}, vn: {x: 42, y: 60}},
+    TRANSFORMER: {p1: {x: 0, y: 20}, p2: {x: 0, y: 60}, s1: {x: 80, y: 20}, s2: {x: 80, y: 60}},
     NPN: {b: {x: 0, y: 40}, c: {x: 40, y: 0}, e: {x: 40, y: 80}},
     PNP: {b: {x: 0, y: 40}, c: {x: 40, y: 0}, e: {x: 40, y: 80}},
     NMOS: {g: {x: 0, y: 40}, d: {x: 40, y: 0}, s: {x: 40, y: 80}},

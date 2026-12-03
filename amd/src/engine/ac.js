@@ -1,0 +1,688 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * ElectroLab AC solver: complex modified nodal analysis of a linear circuit at one frequency (phasors, peak values),
+ * frequency sweeps with -3 dB points, see docs/SEMANTICS.md.
+ *
+ * @module     filter_electrolab/engine/ac
+ * @copyright  2026 Boban Blagojević
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {validateCircuit, prepare, propsOf} from './dc';
+
+export const MAX_POINTS = 2000;
+export const F_MIN = 0.001;
+export const F_MAX = 1e9;
+const GMIN = 1e-12;
+const G_CLOSED = 1000;
+const PIVOT_EPS = 1e-30;
+const ONE_OVER_SQRT2 = Math.SQRT1_2;
+// Parts that cannot be linearised without an operating point (small-signal models come with the amplifier phase).
+const NONLINEAR = ['LED', 'DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS'];
+// Parts that carry a branch current row, with the pins of their first current.
+const BRANCH_PINS = {
+    VOLTAGE_SOURCE: ['p', 'n'], WAVE_SOURCE: ['p', 'n'], AMMETER: ['p', 'n'], WATTMETER: ['ip', 'in'],
+    INDUCTOR: ['a', 'b'], TRANSFORMER: ['p1', 'p2'],
+};
+
+/**
+ * Round to 9 significant digits after the decimal point and normalise -0 to 0.
+ *
+ * @param {number} v number
+ * @returns {number}
+ */
+function round9(v) {
+    const r = Math.round(v * 1e9) / 1e9;
+    return r === 0 ? 0 : r;
+}
+
+/**
+ * Round to a relative precision of 9 significant digits (magnitudes span many decades).
+ *
+ * @param {number} v number
+ * @returns {number}
+ */
+function sig9(v) {
+    if (v === 0 || !Number.isFinite(v)) {
+        return v === 0 ? 0 : v;
+    }
+    return Number(v.toPrecision(9));
+}
+
+/**
+ * Check the analysis settings.
+ *
+ * @param {object} opts {frequency} for one frequency, {fstart, fstop, perDecade, out, ref} for a sweep
+ * @returns {string|null} error code or null
+ */
+export function validateOptions(opts) {
+    const ok = (v) => typeof v === 'number' && Number.isFinite(v) && v >= F_MIN && v <= F_MAX;
+    if (!opts) {
+        return 'bad_ac';
+    }
+    if (opts.type === 'sweep') {
+        if (!ok(opts.fstart) || !ok(opts.fstop) || opts.fstart >= opts.fstop || !opts.out) {
+            return 'bad_ac';
+        }
+        const perDecade = opts.perDecade === undefined ? 20 : opts.perDecade;
+        if (!Number.isInteger(perDecade) || perDecade < 1 ||
+                Math.round(Math.log10(opts.fstop / opts.fstart) * perDecade) + 1 > MAX_POINTS) {
+            return 'too_many_points';
+        }
+        return null;
+    }
+    return ok(opts.frequency) ? null : 'bad_ac';
+}
+
+/**
+ * Solve a complex linear system by Gaussian elimination with partial pivoting.
+ *
+ * @param {number[][]} re real parts of the matrix (modified)
+ * @param {number[][]} im imaginary parts of the matrix (modified)
+ * @param {number[]} br real parts of the right-hand side (modified)
+ * @param {number[]} bi imaginary parts of the right-hand side (modified)
+ * @returns {{re: number[], im: number[]}|null} solution or null for a singular matrix
+ */
+function solveComplex(re, im, br, bi) {
+    const n = br.length;
+    for (let col = 0; col < n; col++) {
+        let best = col;
+        let bestMag = Math.hypot(re[col][col], im[col][col]);
+        for (let r = col + 1; r < n; r++) {
+            const m = Math.hypot(re[r][col], im[r][col]);
+            if (m > bestMag) {
+                best = r;
+                bestMag = m;
+            }
+        }
+        if (bestMag < PIVOT_EPS) {
+            return null;
+        }
+        if (best !== col) {
+            [re[col], re[best]] = [re[best], re[col]];
+            [im[col], im[best]] = [im[best], im[col]];
+            [br[col], br[best]] = [br[best], br[col]];
+            [bi[col], bi[best]] = [bi[best], bi[col]];
+        }
+        const pr = re[col][col];
+        const pi = im[col][col];
+        const den = pr * pr + pi * pi;
+        for (let r = col + 1; r < n; r++) {
+            // Factor = a[r][col] / pivot.
+            const fr = (re[r][col] * pr + im[r][col] * pi) / den;
+            const fi = (im[r][col] * pr - re[r][col] * pi) / den;
+            if (fr === 0 && fi === 0) {
+                continue;
+            }
+            for (let c = col; c < n; c++) {
+                re[r][c] -= fr * re[col][c] - fi * im[col][c];
+                im[r][c] -= fr * im[col][c] + fi * re[col][c];
+            }
+            br[r] -= fr * br[col] - fi * bi[col];
+            bi[r] -= fr * bi[col] + fi * br[col];
+        }
+    }
+    const xr = new Array(n).fill(0);
+    const xi = new Array(n).fill(0);
+    for (let r = n - 1; r >= 0; r--) {
+        let sr = br[r];
+        let si = bi[r];
+        for (let c = r + 1; c < n; c++) {
+            sr -= re[r][c] * xr[c] - im[r][c] * xi[c];
+            si -= re[r][c] * xi[c] + im[r][c] * xr[c];
+        }
+        const pr = re[r][r];
+        const pi = im[r][r];
+        const den = pr * pr + pi * pi;
+        xr[r] = (sr * pr + si * pi) / den;
+        xi[r] = (si * pr - sr * pi) / den;
+    }
+    return {re: xr, im: xi};
+}
+
+/**
+ * Phasor of a value: rectangular and polar (peak magnitude, angle in degrees).
+ *
+ * @param {number} re real part
+ * @param {number} im imaginary part
+ * @returns {{re: number, im: number, mag: number, deg: number}}
+ */
+function phasor(re, im) {
+    const mag = Math.hypot(re, im);
+    return {
+        re: sig9(re), im: sig9(im), mag: sig9(mag), deg: mag < 1e-15 ? 0 : round9(Math.atan2(im, re) * 180 / Math.PI),
+    };
+}
+
+/**
+ * Complex multiplication.
+ *
+ * @param {number[]} a [re, im]
+ * @param {number[]} b [re, im]
+ * @returns {number[]}
+ */
+function mul(a, b) {
+    return [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+}
+
+/**
+ * Complex division.
+ *
+ * @param {number[]} a [re, im]
+ * @param {number[]} b [re, im]
+ * @returns {number[]}
+ */
+function div(a, b) {
+    const den = b[0] * b[0] + b[1] * b[1];
+    return [(a[0] * b[0] + a[1] * b[1]) / den, (a[1] * b[0] - a[0] * b[1]) / den];
+}
+
+/**
+ * Assemble and solve the AC system.
+ *
+ * @param {object} circuit validated circuit
+ * @param {object} setup result of prepare()
+ * @param {number} freq frequency in hertz
+ * @returns {{netRe: number[], netIm: number[], cur: Map<string, number[][]>}|null} node and branch phasors or null if singular
+ */
+function solveAt(circuit, setup, freq) {
+    const {pinNet, netCount} = setup;
+    const w = 2 * Math.PI * freq;
+    const rows = [];
+    circuit.nodes.forEach((node) => {
+        if (BRANCH_PINS[node.type]) {
+            rows.push({node, row: netCount + rows.length, extra: node.type === 'TRANSFORMER' ? netCount + rows.length + 1 : -1});
+            if (node.type === 'TRANSFORMER') {
+                rows.push({node, row: -1, extra: -1});
+            }
+        }
+    });
+    const size = netCount + rows.length;
+    const are = Array.from({length: size}, () => new Array(size).fill(0));
+    const aim = Array.from({length: size}, () => new Array(size).fill(0));
+    const br = new Array(size).fill(0);
+    const bi = new Array(size).fill(0);
+    const net = (node, pin) => pinNet.get(node.id + ':' + pin);
+    // Admittance y = g + jb between two nets (net 0 is ground and has no row).
+    const admit = (na, nb, g, b) => {
+        [[na, na, 1], [nb, nb, 1], [na, nb, -1], [nb, na, -1]].forEach(([r, c, sign]) => {
+            if (r > 0 && c > 0) {
+                are[r - 1][c - 1] += sign * g;
+                aim[r - 1][c - 1] += sign * b;
+            }
+        });
+    };
+    // Current of a branch row enters net na and leaves net nb; row equation V(na) - V(nb) - ... = rhs.
+    const coupleNets = (na, nb, col) => {
+        if (na > 0) {
+            are[na - 1][col] += 1;
+        }
+        if (nb > 0) {
+            are[nb - 1][col] -= 1;
+        }
+    };
+    const voltageRow = (row, na, nb, sign = 1) => {
+        if (na > 0) {
+            are[row][na - 1] += sign;
+        }
+        if (nb > 0) {
+            are[row][nb - 1] -= sign;
+        }
+    };
+    for (let i = 0; i < netCount; i++) {
+        are[i][i] += GMIN;
+    }
+    circuit.nodes.forEach((node) => {
+        const p = propsOf(node);
+        switch (node.type) {
+            case 'RESISTOR':
+            case 'LAMP':
+                admit(net(node, 'a'), net(node, 'b'), 1 / p.resistance, 0);
+                break;
+            case 'POTENTIOMETER':
+                admit(net(node, 'a'), net(node, 'w'), 1 / Math.max(p.resistance * p.position, 0.001), 0);
+                admit(net(node, 'w'), net(node, 'b'), 1 / Math.max(p.resistance * (1 - p.position), 0.001), 0);
+                break;
+            case 'CAPACITOR':
+                admit(net(node, 'a'), net(node, 'b'), 0, w * p.capacitance);
+                break;
+            case 'SWITCH':
+            case 'SWITCH_TIMED':
+                if (p.closed === 1) {
+                    admit(net(node, 'a'), net(node, 'b'), G_CLOSED, 0);
+                }
+                break;
+            case 'SWITCH_SPDT':
+                admit(net(node, 'c'), net(node, p.pos === 0 ? 'a' : 'b'), G_CLOSED, 0);
+                break;
+            case 'FUSE':
+                admit(net(node, 'a'), net(node, 'b'), G_CLOSED, 0);
+                break;
+            default:
+                break;
+        }
+    });
+    rows.forEach((entry) => {
+        const {node, row} = entry;
+        if (row < 0) {
+            return;
+        }
+        const p = propsOf(node);
+        if (node.type === 'TRANSFORMER') {
+            const [p1, p2, s1, s2] = ['p1', 'p2', 's1', 's2'].map((pin) => net(node, pin));
+            const r2 = row + 1;
+            coupleNets(p1, p2, row);
+            coupleNets(s1, s2, r2);
+            if (p.ideal === 1) {
+                // V1 = n V2 and n I1 + I2 = 0 (no losses, no magnetising current).
+                voltageRow(row, p1, p2, 1);
+                voltageRow(row, s1, s2, -p.ratio);
+                are[r2][row] += p.ratio;
+                are[r2][r2] += 1;
+            } else {
+                const l1 = p.l1;
+                const l2 = p.l1 / (p.ratio * p.ratio);
+                const m = p.k * Math.sqrt(l1 * l2);
+                voltageRow(row, p1, p2, 1);
+                aim[row][row] -= w * l1;
+                aim[row][r2] -= w * m;
+                voltageRow(r2, s1, s2, 1);
+                aim[r2][row] -= w * m;
+                aim[r2][r2] -= w * l2;
+            }
+            return;
+        }
+        const [pinP, pinN] = BRANCH_PINS[node.type];
+        const np = net(node, pinP);
+        const nn = net(node, pinN);
+        coupleNets(np, nn, row);
+        voltageRow(row, np, nn, 1);
+        if (node.type === 'INDUCTOR') {
+            aim[row][row] -= w * p.inductance;
+        } else if (node.type === 'WAVE_SOURCE') {
+            const ph = p.phase * Math.PI / 180;
+            br[row] = p.amplitude * Math.cos(ph);
+            bi[row] = p.amplitude * Math.sin(ph);
+        }
+    });
+    const sol = solveComplex(are, aim, br, bi);
+    if (!sol) {
+        return null;
+    }
+    const cr = new Map();
+    rows.forEach(({node, row}) => {
+        if (row >= 0) {
+            cr.set(node.id, [[sol.re[row], sol.im[row]]]);
+            if (node.type === 'TRANSFORMER') {
+                cr.get(node.id).push([sol.re[row + 1], sol.im[row + 1]]);
+            }
+        }
+    });
+    return {netRe: sol.re.slice(0, netCount), netIm: sol.im.slice(0, netCount), cur: cr};
+}
+
+/**
+ * Whether the source phasors of the circuit are all sine waves.
+ *
+ * @param {object} circuit validated circuit
+ * @returns {boolean}
+ */
+function onlySine(circuit) {
+    return circuit.nodes.every((n) => n.type !== 'WAVE_SOURCE' || propsOf(n).shape === 0);
+}
+
+/**
+ * Measurements of every part at one frequency from a solution.
+ *
+ * @param {object} circuit validated circuit
+ * @param {object} setup result of prepare()
+ * @param {number} freq frequency in hertz
+ * @param {object} sol result of solveAt()
+ * @returns {object} {voltages, currents, impedances, powers, pinVoltages} phasors by part id
+ */
+function readAll(circuit, setup, freq, sol) {
+    const w = 2 * Math.PI * freq;
+    const vNet = (net) => (net === 0 ? [0, 0] : [sol.netRe[net - 1], sol.netIm[net - 1]]);
+    const out = {voltages: {}, currents: {}, impedances: {}, powers: {}, pinVoltages: {}};
+    setup.pinNet.forEach((net, key) => {
+        const v = vNet(net);
+        out.pinVoltages[key] = phasor(v[0], v[1]);
+    });
+    circuit.nodes.forEach((node) => {
+        const p = propsOf(node);
+        const vOf = (pa, pb) => {
+            const a = vNet(setup.pinNet.get(node.id + ':' + pa));
+            const b = vNet(setup.pinNet.get(node.id + ':' + pb));
+            return [a[0] - b[0], a[1] - b[1]];
+        };
+        let v = null;
+        let i = null;
+        const branch = sol.cur.get(node.id);
+        switch (node.type) {
+            case 'RESISTOR':
+            case 'LAMP':
+                v = vOf('a', 'b');
+                i = [v[0] / p.resistance, v[1] / p.resistance];
+                break;
+            case 'POTENTIOMETER':
+                v = vOf('a', 'b');
+                i = [vOf('a', 'w')[0] / Math.max(p.resistance * p.position, 0.001),
+                    vOf('a', 'w')[1] / Math.max(p.resistance * p.position, 0.001)];
+                break;
+            case 'CAPACITOR':
+                v = vOf('a', 'b');
+                i = mul([0, w * p.capacitance], v);
+                break;
+            case 'INDUCTOR':
+                v = vOf('a', 'b');
+                i = branch[0];
+                break;
+            case 'VOLTAGE_SOURCE':
+            case 'WAVE_SOURCE':
+                v = vOf('p', 'n');
+                i = [-branch[0][0], -branch[0][1]];
+                break;
+            case 'AMMETER':
+                v = vOf('p', 'n');
+                i = branch[0];
+                break;
+            case 'VOLTMETER':
+                v = vOf('p', 'n');
+                i = [0, 0];
+                break;
+            case 'WATTMETER':
+                v = vOf('vp', 'vn');
+                i = branch[0];
+                break;
+            case 'SWITCH':
+            case 'SWITCH_TIMED':
+            case 'FUSE':
+                v = vOf('a', 'b');
+                i = (node.type === 'FUSE' || p.closed === 1) ? [v[0] * G_CLOSED, v[1] * G_CLOSED] : [0, 0];
+                break;
+            case 'TRANSFORMER':
+                v = vOf('p1', 'p2');
+                i = branch[0];
+                out.voltages[node.id + ':s'] = phasor(...vOf('s1', 's2'));
+                out.currents[node.id + ':s'] = phasor(...branch[1]);
+                break;
+            default:
+                return;
+        }
+        out.voltages[node.id] = phasor(v[0], v[1]);
+        out.currents[node.id] = phasor(i[0], i[1]);
+        if (['RESISTOR', 'LAMP', 'CAPACITOR', 'INDUCTOR', 'POTENTIOMETER', 'SWITCH', 'FUSE'].includes(node.type)) {
+            const iMag = Math.hypot(i[0], i[1]);
+            if (iMag > 1e-15) {
+                const z = div(v, i);
+                out.impedances[node.id] = {re: sig9(z[0]), im: sig9(z[1]), mag: sig9(Math.hypot(z[0], z[1])),
+                    deg: round9(Math.atan2(z[1], z[0]) * 180 / Math.PI)};
+            }
+        }
+        // Complex power S = V I* / 2 (peak phasors): P active, Q reactive, S apparent.
+        const sRe = (v[0] * i[0] + v[1] * i[1]) / 2;
+        const sIm = (v[1] * i[0] - v[0] * i[1]) / 2;
+        const apparent = Math.hypot(sRe, sIm);
+        out.powers[node.id] = {
+            p: sig9(sRe), q: sig9(sIm), s: sig9(apparent), pf: apparent < 1e-15 ? 1 : round9(sRe / apparent),
+        };
+    });
+    return out;
+}
+
+/**
+ * Analyse a circuit at one frequency.
+ *
+ * @param {object} circuit circuit (electrolab-v1)
+ * @param {{frequency: number}} opts analysis settings
+ * @returns {object} {status, frequency, voltages, currents, impedances, powers, pinVoltages}
+ */
+export function analyzeAc(circuit, opts) {
+    const empty = (status) => ({status, frequency: opts ? opts.frequency : 0, voltages: {}, currents: {}, impedances: {},
+        powers: {}, pinVoltages: {}});
+    const error = validateCircuit(circuit) || validateOptions({type: 'point', ...opts});
+    if (error) {
+        return {...empty('invalid'), error};
+    }
+    if (circuit.nodes.some((n) => NONLINEAR.includes(n.type))) {
+        return {...empty('invalid'), error: 'nonlinear_ac'};
+    }
+    if (!onlySine(circuit)) {
+        return {...empty('invalid'), error: 'ac_shape'};
+    }
+    const setup = prepare(circuit, false);
+    if (!setup) {
+        return empty('no_ground');
+    }
+    const sol = solveAt(circuit, setup, opts.frequency);
+    if (!sol) {
+        return empty('short_circuit');
+    }
+    return {...empty('ok'), ...readAll(circuit, setup, opts.frequency, sol)};
+}
+
+/**
+ * Phasor [re, im] of a signal specification, from a full result.
+ *
+ * @param {object} res result of analyzeAc
+ * @param {string} spec v:ID (voltage across a part), i:ID (current), n:ID:PIN (pin potential), v:ID:s (secondary of a transformer)
+ * @returns {object|null} phasor or null when unknown
+ */
+export function phasorOf(res, spec) {
+    const [kind, id, pin] = String(spec).split(':');
+    if (kind === 'n') {
+        return res.pinVoltages[id + ':' + pin] || null;
+    }
+    const table = {v: res.voltages, i: res.currents}[kind];
+    const key = pin === 's' ? id + ':s' : id;
+    return table && table[key] ? table[key] : null;
+}
+
+/**
+ * Frequencies of a logarithmic sweep.
+ *
+ * @param {number} fstart first frequency
+ * @param {number} fstop last frequency
+ * @param {number} perDecade points per decade
+ * @returns {number[]}
+ */
+export function sweepFrequencies(fstart, fstop, perDecade) {
+    const n = Math.round(Math.log10(fstop / fstart) * perDecade);
+    const out = [];
+    for (let k = 0; k <= n; k++) {
+        out.push(sig9(fstart * Math.pow(10, k / perDecade)));
+    }
+    out[out.length - 1] = fstop;
+    return out;
+}
+
+/**
+ * Crossings of a level by a gain curve, interpolated linearly in log frequency and in gain.
+ *
+ * @param {number[]} f frequencies
+ * @param {number[]} g gain values
+ * @param {number} level threshold
+ * @returns {number[]} crossing frequencies in increasing order
+ */
+function levelCrossings(f, g, level) {
+    const out = [];
+    for (let k = 1; k < g.length; k++) {
+        if ((g[k - 1] - level) * (g[k] - level) < 0 || (g[k] === level && g[k - 1] !== level)) {
+            const x = (level - g[k - 1]) / (g[k] - g[k - 1]);
+            out.push(f[k - 1] * Math.pow(f[k] / f[k - 1], x));
+        }
+    }
+    return out;
+}
+
+/**
+ * Frequency sweep: gain and phase of an output signal relative to a reference (default: the first AC source), Bode data,
+ * -3 dB frequencies, resonance peak, bandwidth and quality factor.
+ *
+ * @param {object} circuit circuit
+ * @param {{fstart: number, fstop: number, perDecade: number, out: string, ref: string}} opts sweep settings
+ * @returns {object} {status, f, gain, db, phase, cutoffs, peak, bandwidth, q}
+ */
+export function sweepAc(circuit, opts) {
+    const base = {status: 'invalid', f: [], gain: [], db: [], phase: [], cutoffs: [], peak: null, bandwidth: null, q: null};
+    const error = validateCircuit(circuit) || validateOptions({...opts, type: 'sweep'});
+    if (error) {
+        return {...base, error};
+    }
+    if (circuit.nodes.some((n) => NONLINEAR.includes(n.type))) {
+        return {...base, error: 'nonlinear_ac'};
+    }
+    if (!onlySine(circuit)) {
+        return {...base, error: 'ac_shape'};
+    }
+    const setup = prepare(circuit, false);
+    if (!setup) {
+        return {...base, status: 'no_ground'};
+    }
+    const source = circuit.nodes.find((n) => n.type === 'WAVE_SOURCE');
+    const ref = opts.ref || (source ? 'v:' + source.id : null);
+    if (!ref) {
+        return {...base, error: 'no_source'};
+    }
+    const freqs = sweepFrequencies(opts.fstart, opts.fstop, opts.perDecade === undefined ? 20 : opts.perDecade);
+    const out = {...base, status: 'ok', f: freqs};
+    let lastPhase = 0;
+    for (const freq of freqs) {
+        const sol = solveAt(circuit, setup, freq);
+        if (!sol) {
+            return {...base, status: 'short_circuit', f: freqs};
+        }
+        const res = readAll(circuit, setup, freq, sol);
+        const num = phasorOf(res, opts.out);
+        const den = phasorOf(res, ref);
+        if (!num || !den || den.mag < 1e-15) {
+            return {...base, error: 'bad_signal'};
+        }
+        const q = div([num.re, num.im], [den.re, den.im]);
+        const mag = Math.hypot(q[0], q[1]);
+        let deg = Math.atan2(q[1], q[0]) * 180 / Math.PI;
+        // Unwrap so that the phase curve is continuous.
+        while (deg - lastPhase > 180) {
+            deg -= 360;
+        }
+        while (deg - lastPhase < -180) {
+            deg += 360;
+        }
+        lastPhase = deg;
+        out.gain.push(sig9(mag));
+        out.db.push(mag > 0 ? round9(20 * Math.log10(mag)) : -400);
+        out.phase.push(round9(deg));
+    }
+    return summarize(out);
+}
+
+/**
+ * Add the resonance peak, the -3 dB frequencies, the bandwidth and Q to a sweep.
+ *
+ * @param {object} out sweep with f and gain filled in
+ * @returns {object} the same sweep with peak, cutoffs, bandwidth and q
+ */
+function summarize(out) {
+    const freqs = out.f;
+    const top = Math.max(...out.gain);
+    const peakAt = out.gain.indexOf(top);
+    out.peak = {f: freqs[peakAt], gain: sig9(top), db: round9(20 * Math.log10(top))};
+    out.cutoffs = levelCrossings(freqs, out.gain, top * ONE_OVER_SQRT2).map(sig9);
+    if (out.cutoffs.length >= 2 && peakAt > 0 && peakAt < freqs.length - 1) {
+        const [lo, hi] = [out.cutoffs[0], out.cutoffs[out.cutoffs.length - 1]];
+        out.bandwidth = sig9(hi - lo);
+        out.q = sig9(freqs[peakAt] / (hi - lo));
+    }
+    return out;
+}
+
+/**
+ * Value of a sweep measurement.
+ *
+ * @param {object} sweep result of sweepAc
+ * @param {string} what gain, db, phase (at a frequency), f3db (first -3 dB frequency), fpeak, bandwidth, q
+ * @param {number} at frequency for gain, db and phase
+ * @returns {number|null}
+ */
+export function sweepMeasure(sweep, what, at = 0) {
+    if (sweep.status !== 'ok') {
+        return null;
+    }
+    const pick = (series) => {
+        const f = sweep.f;
+        if (at <= f[0]) {
+            return series[0];
+        }
+        if (at >= f[f.length - 1]) {
+            return series[f.length - 1];
+        }
+        let k = 1;
+        while (f[k] < at) {
+            k++;
+        }
+        const x = Math.log(at / f[k - 1]) / Math.log(f[k] / f[k - 1]);
+        return series[k - 1] + (series[k] - series[k - 1]) * x;
+    };
+    switch (what) {
+        case 'gain':
+            return pick(sweep.gain);
+        case 'db':
+            return pick(sweep.db);
+        case 'phase':
+            return pick(sweep.phase);
+        case 'f3db':
+            return sweep.cutoffs.length ? sweep.cutoffs[0] : null;
+        case 'f3dbhigh':
+            return sweep.cutoffs.length ? sweep.cutoffs[sweep.cutoffs.length - 1] : null;
+        case 'fpeak':
+            return sweep.peak.f;
+        case 'bandwidth':
+            return sweep.bandwidth;
+        case 'q':
+            return sweep.q;
+        default:
+            return null;
+    }
+}
+
+/**
+ * Run one AC golden test case: a point analysis (run.type point) or a sweep (run.type sweep, with the sweep result
+ * trimmed to the listed frequencies in run.at and the summary values).
+ *
+ * @param {{circuit: object, run: object}} testCase golden case
+ * @returns {object}
+ */
+export function runAcCase(testCase) {
+    const error = validateCircuit(testCase.circuit) || validateOptions(testCase.run);
+    if (error) {
+        return {valid: false, error};
+    }
+    if (testCase.run.type === 'validate') {
+        return {valid: true};
+    }
+    if (testCase.run.type === 'sweep') {
+        const sw = sweepAc(testCase.circuit, testCase.run);
+        const out = {status: sw.status, points: sw.f.length, cutoffs: sw.cutoffs, peak: sw.peak, bandwidth: sw.bandwidth, q: sw.q,
+            samples: []};
+        for (const at of testCase.run.at || []) {
+            out.samples.push({f: at, gain: sweepMeasure(sw, 'gain', at), phase: sweepMeasure(sw, 'phase', at)});
+        }
+        return out;
+    }
+    const res = analyzeAc(testCase.circuit, testCase.run);
+    return {status: res.status, voltages: res.voltages, currents: res.currents, impedances: res.impedances, powers: res.powers};
+}

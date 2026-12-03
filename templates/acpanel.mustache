@@ -1,0 +1,88 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template filter_electrolab/acpanel
+
+    The AC panel: frequency and units, the table of phasors, phasor diagram and power triangle, and the Bode plot of a sweep.
+
+    Example context (json):
+    {
+        "phasorLabel": "Phasor diagram",
+        "bodeLabel": "Bode plot",
+        "triangleLabel": "Power triangle",
+        "units": [{"value": "peak", "label": "Peak", "selected": true}, {"value": "rms", "label": "RMS", "selected": false}],
+        "outputs": [{"value": "v:c1", "label": "V(C1)", "selected": true}],
+        "phasors": [
+            {"spec": "v:v1", "label": "V(G1)", "checked": true, "disabled": false, "colour": "#0072b2", "dash": ""},
+            {"spec": "v:c1", "label": "V(C1)", "checked": false, "disabled": false, "colour": "transparent", "dash": ""}
+        ]
+    }
+}}
+<h3 class="electrolab-heading">{{#str}} ac_title, filter_electrolab {{/str}}</h3>
+<div class="electrolab-scope-settings">
+    <label class="electrolab-field">
+        <span>{{#str}} ac_frequency, filter_electrolab {{/str}}</span>
+        <input type="number" step="any" min="0" class="form-control form-control-sm" data-ac="frequency">
+    </label>
+    <label class="electrolab-field">
+        <span>{{#str}} ac_units, filter_electrolab {{/str}}</span>
+        <select class="custom-select custom-select-sm" data-ac="unit">
+            {{#units}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/units}}
+        </select>
+    </label>
+</div>
+<p class="electrolab-scope-error text-danger" data-region="ac-error" role="alert"></p>
+<div data-region="ac-table"></div>
+<div class="electrolab-ac-plots">
+    <div>
+        <fieldset class="electrolab-scope-probes">
+            <legend>{{#str}} ac_phasors, filter_electrolab {{/str}}</legend>
+            {{#phasors}}
+            <label class="electrolab-check">
+                <input type="checkbox" data-ac="phasor" data-spec="{{spec}}" {{#checked}}checked{{/checked}} {{#disabled}}disabled{{/disabled}}>
+                <svg class="electrolab-scope-swatch" width="26" height="8" aria-hidden="true"><line x1="0" y1="4" x2="26" y2="4" stroke="{{colour}}" stroke-width="2" stroke-dasharray="{{dash}}"/></svg>
+                <span>{{label}}</span>
+            </label>
+            {{/phasors}}
+        </fieldset>
+        <canvas class="electrolab-ac-canvas" data-region="ac-phasors" role="img" aria-label="{{phasorLabel}}"></canvas>
+        <p class="text-muted">{{#str}} ac_phasor_note, filter_electrolab {{/str}}</p>
+    </div>
+    <div>
+        <h4 class="electrolab-heading">{{#str}} ac_triangle, filter_electrolab {{/str}}</h4>
+        <canvas class="electrolab-ac-canvas electrolab-ac-triangle" data-region="ac-triangle" role="img" aria-label="{{triangleLabel}}"></canvas>
+    </div>
+</div>
+<h4 class="electrolab-heading">{{#str}} ac_bode, filter_electrolab {{/str}}</h4>
+<div class="electrolab-scope-settings">
+    <label class="electrolab-field">
+        <span>{{#str}} ac_output, filter_electrolab {{/str}}</span>
+        <select class="custom-select custom-select-sm" data-ac="out">
+            {{#outputs}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/outputs}}
+        </select>
+    </label>
+    <label class="electrolab-field">
+        <span>{{#str}} ac_fstart, filter_electrolab {{/str}}</span>
+        <input type="number" step="any" min="0" class="form-control form-control-sm" data-ac="fstart">
+    </label>
+    <label class="electrolab-field">
+        <span>{{#str}} ac_fstop, filter_electrolab {{/str}}</span>
+        <input type="number" step="any" min="0" class="form-control form-control-sm" data-ac="fstop">
+    </label>
+</div>
+<canvas class="electrolab-scope-plot electrolab-ac-bode" data-region="ac-bode" role="img" aria-label="{{bodeLabel}}" tabindex="0"></canvas>
+<div class="electrolab-scope-cursors" data-region="ac-summary"></div>

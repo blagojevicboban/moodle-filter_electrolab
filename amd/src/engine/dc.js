@@ -44,7 +44,7 @@ const FORWARD_CURRENT = 1e-5;
 export const TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'GROUND', 'RESISTOR', 'POTENTIOMETER', 'SWITCH', 'SWITCH_SPDT', 'LAMP',
     'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', 'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE',
-    'SWITCH_TIMED', ...SEMI_TYPES,
+    'SWITCH_TIMED', 'TRANSFORMER', ...SEMI_TYPES,
 ];
 
 // Parts that carry a measured or source current through a branch row of the MNA matrix.
@@ -81,6 +81,7 @@ const PINS = {
     INDUCTOR: ['a', 'b'],
     WAVE_SOURCE: ['p', 'n'],
     SWITCH_TIMED: ['a', 'b'],
+    TRANSFORMER: ['p1', 'p2', 's1', 's2'],
     ...SEMI_PINS,
 };
 
@@ -108,6 +109,7 @@ const DEFAULT_PROPS = {
     INDUCTOR: {inductance: 1e-3, i0: 0},
     WAVE_SOURCE: {shape: 0, amplitude: 5, offset: 0, frequency: 1000, duty: 0.5, phase: 0},
     SWITCH_TIMED: {closed: 0, t1: 0.001, t2: -1},
+    TRANSFORMER: {l1: 0.1, ratio: 1, k: 0.99, ideal: 0},
     ...SEMI_DEFAULTS,
 };
 
@@ -123,12 +125,13 @@ const RANGES = {
     CAPACITOR: {capacitance: [1e-12, 1], v0: [-1000, 1000]},
     INDUCTOR: {inductance: [1e-9, 100], i0: [-100, 100]},
     WAVE_SOURCE: {
-        shape: [0, 3], amplitude: [0, 100], offset: [-100, 100], frequency: [0.001, 1e8], duty: [0, 1], phase: [-360, 360],
+        shape: [0, 3], amplitude: [0, 1000], offset: [-100, 100], frequency: [0.001, 1e8], duty: [0, 1], phase: [-360, 360],
     },
     SWITCH_TIMED: {t1: [-1, 1e6], t2: [-1, 1e6]},
+    TRANSFORMER: {l1: [1e-9, 100], ratio: [0.01, 100], k: [0.01, 0.9999]},
     ...SEMI_RANGES,
 };
-const SWITCH_PROPS = {SWITCH: 'closed', SWITCH_SPDT: 'pos', SWITCH_TIMED: 'closed'};
+const SWITCH_PROPS = {SWITCH: 'closed', SWITCH_SPDT: 'pos', SWITCH_TIMED: 'closed', TRANSFORMER: 'ideal'};
 const WAVE_SHAPES = ['sine', 'square', 'triangle', 'pulse'];
 
 /**
@@ -565,13 +568,11 @@ function stampNode(ctx, node) {
     const net = (pin) => pinNet.get(node.id + ':' + pin);
     const p = propsOf(node);
     const gClosed = 1 / R_SWITCH_CLOSED;
+    if (['RESISTOR', 'LAMP'].includes(node.type)) {
+        stampConductance(a, net('a'), net('b'), 1 / p.resistance);
+        return;
+    }
     switch (node.type) {
-        case 'RESISTOR':
-            stampConductance(a, net('a'), net('b'), 1 / p.resistance);
-            break;
-        case 'LAMP':
-            stampConductance(a, net('a'), net('b'), 1 / p.resistance);
-            break;
         case 'POTENTIOMETER':
             stampConductance(a, net('a'), net('w'), 1 / Math.max(p.resistance * p.position, R_SWITCH_CLOSED));
             stampConductance(a, net('w'), net('b'), 1 / Math.max(p.resistance * (1 - p.position), R_SWITCH_CLOSED));
@@ -587,6 +588,11 @@ function stampNode(ctx, node) {
             break;
         case 'INDUCTOR':
             stampInductor(ctx, node, net);
+            break;
+        case 'TRANSFORMER':
+            // Without AC the windings are plain wire (AC analysis is in engine/ac.js).
+            stampConductance(a, net('p1'), net('p2'), gClosed);
+            stampConductance(a, net('s1'), net('s2'), gClosed);
             break;
         case 'SWITCH_SPDT':
             stampConductance(a, net('c'), net(p.pos === 0 ? 'a' : 'b'), gClosed);

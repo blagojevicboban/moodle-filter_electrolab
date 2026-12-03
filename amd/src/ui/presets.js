@@ -29,12 +29,13 @@
  * @param {object[]} nodes positioned nodes
  * @param {string[]} wires wires as "node:pin>node:pin"
  * @param {object|null} tran oscilloscope settings of a transient exercise
+ * @param {object|null} ac AC panel settings of an AC exercise
  * @returns {object} electrolab-v1 circuit
  */
-function build(id, nodes, wires, tran = null) {
+function build(id, nodes, wires, tran = null, ac = null) {
     return {
         schema: 'electrolab-v1',
-        meta: tran ? {preset: id, tran} : {preset: id},
+        meta: Object.assign({preset: id}, tran ? {tran} : {}, ac ? {ac} : {}),
         nodes,
         wires: wires.map((spec, i) => {
             const [from, to] = spec.split('>');
@@ -324,6 +325,91 @@ const BUILDERS = {
     {tstop: 0.01, dt: 2e-5, method: 'be', ic: 'zero', probes: ['v:w1', 'i:l1']}),
 };
 
+// Frequency range of the Bode plot of the AC exercises.
+const AC_SWEEP = {fstart: 10, fstop: 100000, perDecade: 40};
+Object.assign(BUILDERS, {
+'ac_rc_lowpass': () => build('ac_rc_lowpass', [
+    {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 40, y: 120, props: {shape: 0, amplitude: 5, frequency: 1591.55}},
+    {id: 'r1', type: 'RESISTOR', label: 'R1', x: 180, y: 40, props: {resistance: 1000}},
+    {id: 'c1', type: 'CAPACITOR', label: 'C1', x: 340, y: 40, props: {capacitance: 1e-7}},
+    {id: 'gnd', type: 'GROUND', x: 160, y: 200},
+], ['w1:p>r1:a', 'r1:b>c1:a', 'c1:b>w1:n', 'w1:n>gnd:gnd'],
+{tstop: 0.003, dt: 2e-6, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:c1']},
+Object.assign({frequency: 1591.55, out: 'v:c1', phasors: ['v:w1', 'v:r1', 'v:c1']}, AC_SWEEP)),
+'ac_cr_highpass': () => build('ac_cr_highpass', [
+    {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 40, y: 120, props: {shape: 0, amplitude: 5, frequency: 1591.55}},
+    {id: 'c1', type: 'CAPACITOR', label: 'C1', x: 180, y: 40, props: {capacitance: 1e-7}},
+    {id: 'r1', type: 'RESISTOR', label: 'R1', x: 340, y: 40, props: {resistance: 1000}},
+    {id: 'gnd', type: 'GROUND', x: 160, y: 200},
+], ['w1:p>c1:a', 'c1:b>r1:a', 'r1:b>w1:n', 'w1:n>gnd:gnd'],
+{tstop: 0.003, dt: 2e-6, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:r1']},
+Object.assign({frequency: 1591.55, out: 'v:r1', phasors: ['v:w1', 'v:c1', 'v:r1']}, AC_SWEEP)),
+'ac_series_resonance': () => build('ac_series_resonance', [
+    {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 40, y: 120, props: {shape: 0, amplitude: 10, frequency: 1591.55}},
+    {id: 'r1', type: 'RESISTOR', label: 'R1', x: 160, y: 40, props: {resistance: 10}},
+    {id: 'l1', type: 'INDUCTOR', label: 'L1', x: 300, y: 40, props: {inductance: 0.01}},
+    {id: 'c1', type: 'CAPACITOR', label: 'C1', x: 440, y: 40, props: {capacitance: 1e-6}},
+    {id: 'gnd', type: 'GROUND', x: 180, y: 200},
+], ['w1:p>r1:a', 'r1:b>l1:a', 'l1:b>c1:a', 'c1:b>w1:n', 'w1:n>gnd:gnd'],
+{tstop: 0.004, dt: 4e-6, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:c1']},
+{frequency: 1591.55, out: 'v:c1', phasors: ['v:w1', 'v:l1', 'v:c1'], fstart: 100, fstop: 100000, perDecade: 100}),
+'ac_bandpass': () => build('ac_bandpass', [
+    {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 40, y: 120, props: {shape: 0, amplitude: 5, frequency: 5033}},
+    {id: 'l1', type: 'INDUCTOR', label: 'L1', x: 160, y: 40, props: {inductance: 0.01}},
+    {id: 'c1', type: 'CAPACITOR', label: 'C1', x: 300, y: 40, props: {capacitance: 1e-7}},
+    {id: 'r1', type: 'RESISTOR', label: 'R1', x: 440, y: 40, props: {resistance: 47}},
+    {id: 'gnd', type: 'GROUND', x: 180, y: 200},
+], ['w1:p>l1:a', 'l1:b>c1:a', 'c1:b>r1:a', 'r1:b>w1:n', 'w1:n>gnd:gnd'],
+{tstop: 0.002, dt: 2e-6, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:r1']},
+{frequency: 5033, out: 'v:r1', phasors: ['v:w1', 'v:l1', 'v:c1', 'v:r1'], fstart: 100, fstop: 100000, perDecade: 100}),
+'ac_parallel_resonance': () => build('ac_parallel_resonance', [
+    {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 40, y: 140, props: {shape: 0, amplitude: 5, frequency: 1591.55}},
+    {id: 'r1', type: 'RESISTOR', label: 'R1', x: 180, y: 40, props: {resistance: 1000}},
+    {id: 'l1', type: 'INDUCTOR', label: 'L1', x: 340, y: 40, props: {inductance: 0.01}},
+    {id: 'c1', type: 'CAPACITOR', label: 'C1', x: 340, y: 140, props: {capacitance: 1e-6}},
+    {id: 'gnd', type: 'GROUND', x: 180, y: 240},
+], ['w1:p>r1:a', 'r1:b>l1:a', 'r1:b>c1:a', 'l1:b>w1:n', 'c1:b>w1:n', 'w1:n>gnd:gnd'],
+{tstop: 0.004, dt: 4e-6, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:l1']},
+{frequency: 1591.55, out: 'v:l1', phasors: ['v:w1', 'i:w1', 'i:l1', 'i:c1'], fstart: 100, fstop: 100000, perDecade: 100}),
+'ac_wien_bridge': () => build('ac_wien_bridge', [
+    {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 40, y: 140, props: {shape: 0, amplitude: 9, frequency: 1591.55}},
+    {id: 'r1', type: 'RESISTOR', label: 'R1', x: 160, y: 40, props: {resistance: 1000}},
+    {id: 'c1', type: 'CAPACITOR', label: 'C1', x: 300, y: 40, props: {capacitance: 1e-7}},
+    {id: 'r2', type: 'RESISTOR', label: 'R2', x: 440, y: 40, props: {resistance: 1000}},
+    {id: 'c2', type: 'CAPACITOR', label: 'C2', x: 440, y: 140, props: {capacitance: 1e-7}},
+    {id: 'gnd', type: 'GROUND', x: 180, y: 240},
+], ['w1:p>r1:a', 'r1:b>c1:a', 'c1:b>r2:a', 'c1:b>c2:a', 'r2:b>w1:n', 'c2:b>w1:n', 'w1:n>gnd:gnd'],
+{tstop: 0.003, dt: 2e-6, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:r2']},
+Object.assign({frequency: 1591.55, out: 'v:r2', phasors: ['v:w1', 'v:r2']}, AC_SWEEP)),
+'ac_coil_pf': () => build('ac_coil_pf', [
+    {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 40, y: 120, props: {shape: 0, amplitude: 325, frequency: 50}},
+    {id: 'r1', type: 'RESISTOR', label: 'R1', x: 180, y: 40, props: {resistance: 30}},
+    {id: 'l1', type: 'INDUCTOR', label: 'L1', x: 340, y: 40, props: {inductance: 0.1}},
+    {id: 'gnd', type: 'GROUND', x: 160, y: 200},
+], ['w1:p>r1:a', 'r1:b>l1:a', 'l1:b>w1:n', 'w1:n>gnd:gnd'],
+{tstop: 0.06, dt: 5e-5, method: 'trap', ic: 'zero', probes: ['v:w1', 'i:w1']},
+{frequency: 50, out: 'v:l1', phasors: ['v:w1', 'v:r1', 'v:l1', 'i:w1'], fstart: 1, fstop: 1000, perDecade: 40}),
+'ac_pf_correction': () => build('ac_pf_correction', [
+    {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 40, y: 120, props: {shape: 0, amplitude: 325, frequency: 50}},
+    {id: 'r1', type: 'RESISTOR', label: 'R1', x: 200, y: 40, props: {resistance: 30}},
+    {id: 'l1', type: 'INDUCTOR', label: 'L1', x: 360, y: 40, props: {inductance: 0.1}},
+    {id: 'c1', type: 'CAPACITOR', label: 'C1', x: 200, y: 160, props: {capacitance: 4.7e-5}},
+    {id: 'gnd', type: 'GROUND', x: 160, y: 240},
+], ['w1:p>r1:a', 'r1:b>l1:a', 'l1:b>w1:n', 'w1:p>c1:a', 'c1:b>w1:n', 'w1:n>gnd:gnd'],
+{tstop: 0.06, dt: 5e-5, method: 'trap', ic: 'zero', probes: ['v:w1', 'i:w1']},
+{frequency: 50, out: 'v:l1', phasors: ['v:w1', 'i:w1', 'i:l1', 'i:c1'], fstart: 1, fstop: 1000, perDecade: 40}),
+'ac_transformer': () => build('ac_transformer', [
+    {id: 'w1', type: 'WAVE_SOURCE', label: 'G1', x: 40, y: 140, props: {shape: 0, amplitude: 10, frequency: 1000}},
+    {id: 'r1', type: 'RESISTOR', label: 'R1', x: 160, y: 40, props: {resistance: 10}},
+    {id: 't1', type: 'TRANSFORMER', label: 'T1', x: 320, y: 40, props: {l1: 1, ratio: 2, k: 0.99, ideal: 0}},
+    {id: 'rl', type: 'RESISTOR', label: 'RL', x: 480, y: 120, props: {resistance: 100}},
+    {id: 'gnd', type: 'GROUND', x: 180, y: 240},
+    {id: 'gnd2', type: 'GROUND', x: 520, y: 240},
+], ['w1:p>r1:a', 'r1:b>t1:p1', 't1:p2>w1:n', 't1:s1>rl:a', 'rl:b>t1:s2', 'rl:b>gnd2:gnd', 'w1:n>gnd:gnd'],
+{tstop: 0.004, dt: 4e-6, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:rl']},
+{frequency: 1000, out: 'v:t1:s', phasors: ['v:w1', 'v:t1', 'v:t1:s', 'i:t1'], fstart: 10, fstop: 100000, perDecade: 40}),
+});
+
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
 export const PRESETS = [
     {id: 'ohms_law', group: 'dc'},
@@ -358,6 +444,15 @@ export const PRESETS = [
     {id: 'bridge_rectifier', group: 'tran'},
     {id: 'flyback_diode', group: 'tran'},
     {id: 'transistor_relay', group: 'tran'},
+    {id: 'ac_rc_lowpass', group: 'ac'},
+    {id: 'ac_cr_highpass', group: 'ac'},
+    {id: 'ac_series_resonance', group: 'ac'},
+    {id: 'ac_bandpass', group: 'ac'},
+    {id: 'ac_parallel_resonance', group: 'ac'},
+    {id: 'ac_wien_bridge', group: 'ac'},
+    {id: 'ac_coil_pf', group: 'ac'},
+    {id: 'ac_pf_correction', group: 'ac'},
+    {id: 'ac_transformer', group: 'ac'},
 ];
 
 /**

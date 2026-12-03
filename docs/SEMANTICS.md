@@ -146,3 +146,40 @@ tolerancePct, time}` with `measure` one of `at` (needs `time`), `min max pp mean
 Golden corpus `golden-tran` (23 cases: samples at listed times) is compared with tolerance 1e-9 + 1e-5 relative between
 JavaScript and PHP; `tests/golden/tran.test.mjs` also checks the engine against closed forms (RC, RL, series RLC under and
 over damped, the 0.707 gain at the corner frequency, the flyback decay).
+
+## 9. AC analysis (phase C)
+
+Linear circuits only (`engine/ac.js`, mirrored by `ac_simulator.php`). All sources are sine phasors: a `WAVE_SOURCE` with
+`shape` 0 gives the phasor `amplitude` at angle `phase` (degrees; peak values); the `frequency` property is only the default
+of the panel, a sweep and a single analysis use their own frequency for every generator. A `VOLTAGE_SOURCE` is a short circuit
+and a `CURRENT_SOURCE` an open circuit in AC. Other wave shapes give `ac_shape`; LEDs, diodes and transistors give
+`nonlinear_ac` (they need an operating point, phase D). Frequencies lie between 1 mHz and 1 GHz (`bad_ac`).
+
+Complex modified nodal analysis with $\omega = 2\pi f$: resistor, lamp, potentiometer $Y = 1/R$; capacitor $Y = j\omega C$;
+inductor a branch row with $V = j\omega L I$; closed switches and fuses $Y = 1000$ S; ammeters and wattmeters a 0 V branch; every
+net has $10^{-12}$ S to ground. Complex Gaussian elimination with partial pivoting; a singular matrix gives `short_circuit`.
+
+Transformer (pins `p1 p2 s1 s2`, dots at `p1` and `s1`, both currents enter at the dotted pins): coupled coils with
+$L_2 = L_1 / n^2$, $M = k \sqrt{L_1 L_2}$, $V_1 = j\omega (L_1 I_1 + M I_2)$, $V_2 = j\omega (M I_1 + L_2 I_2)$; the ideal model
+uses $V_1 = n V_2$ and $n I_1 + I_2 = 0$. Properties `l1` (H), `ratio` $n = N_1/N_2$, `k` (0.01 to 0.9999) and `ideal` (0 or 1).
+In DC and transient analysis both windings are 1 mOhm wires, so the two sides stay isolated.
+
+Results per part (voltage across, current through, as in DC: sources deliver current at `p`): `voltages[id]` and `currents[id]`
+as `{re, im, mag, deg}` (peak magnitude, angle in degrees), the secondary of a transformer as `id:s`, `impedances[id]` for the
+passive parts, and `powers[id] = {p, q, s, pf}` with $S = \tfrac12 V I^*$: $P$ active, $Q$ reactive (positive for an
+inductive load), $S$ apparent, `pf` $= P/S$ (a generator that feeds an inductive load shows $Q > 0$). Magnitudes are rounded to 9
+significant digits and angles to 9 decimals.
+
+Sweep: logarithmic points from `fstart` to `fstop` (`perDecade`, at most 2000 points); the gain is the magnitude of the output
+signal (`v:ID`, `i:ID`, `n:ID:PIN`, `v:ID:s`) divided by the reference (default the first generator), the phase is unwrapped.
+`cutoffs` are the crossings of the highest gain divided by $\sqrt{2}$ (interpolated in log frequency), `peak` the highest gain,
+`bandwidth` and `q` exist when two crossings surround an interior peak ($Q = f_{peak} / \text{bandwidth}$).
+
+Verifier check `ac_measure`: `run` is `{frequency}` (expectations `{signal, measure, expected}` with signal `v:ID`, `i:ID`
+(measures `mag rms deg re im`), `z:ID` (`mag deg re im`) or `p:ID` (`p q s pf`); angles are compared on the circle) or a sweep
+`{type: 'sweep', fstart, fstop, perDecade, out, ref}` (expectations `{measure, at, expected}` with `gain db phase` at frequency
+`at`, or `f3db f3dbhigh fpeak bandwidth q`). Without a tolerance 2 percent of the expected value is allowed.
+
+Golden corpus `golden-ac` (21 cases) is compared with tolerance 1e-9 + 1e-5 relative between JavaScript and PHP;
+`tests/golden/ac.test.mjs` also checks the engine against closed forms (RC corner, series resonance, Q, coil power triangle,
+power factor correction, ideal and coupled transformer, -3 dB of the filters, bandwidth of the band-pass).
