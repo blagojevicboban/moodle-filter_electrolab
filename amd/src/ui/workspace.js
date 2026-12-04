@@ -31,7 +31,7 @@ import {AcPanel, isAc, settingsOf as acSettings} from './acpanel';
 import {analyzeAc} from '../engine/ac';
 import {History} from './history';
 import {PRESETS, CURRICULUM, getPreset} from './presets';
-import {sizeOf, GRID} from './geometry';
+import {sizeOf, rotateNode, GRID} from './geometry';
 import {t} from './strings';
 import {fullscreenButton} from '../fullscreen';
 import {downloadSvg, downloadPng} from './exporter';
@@ -368,6 +368,7 @@ export class Workspace {
             lockable: this.lockable,
             onToggle: (id) => this.toggle(id),
             onMove: (id, x, y, final) => this.moveNode(id, x, y, final),
+            onRotate: (turns) => this.rotate(turns),
             onConnect: (from, to) => this.connect(from, to),
             onSelect: (sel) => this.select(sel),
             onDelete: () => this.deleteSelection(),
@@ -662,6 +663,29 @@ export class Workspace {
     }
 
     /**
+     * May the person at the drawing turn this node?
+     *
+     * @param {object} node circuit node
+     * @returns {boolean}
+     */
+    canRotate(node) {
+        return node.type !== 'NOTE' && this.editable && (!node.locked || this.lockable);
+    }
+
+    /**
+     * Turn the selected node by quarter turns.
+     *
+     * @param {number} turns quarter turns, positive is clockwise
+     */
+    rotate(turns) {
+        const node = this.selection && this.selection.type === 'node' ? this.node(this.selection.id) : null;
+        if (node && this.canRotate(node)) {
+            rotateNode(node, turns);
+            this.commit();
+        }
+    }
+
+    /**
      * Connect two pins with a wire. Pins are not directed, a pin may have any number of wires.
      *
      * @param {string} from pin key "node:pin"
@@ -859,6 +883,7 @@ export class Workspace {
             'import': () => this.root.querySelector('[data-action="import-file"]').click(),
             'add': () => this.addNode(button.dataset.type),
             'delete': () => this.deleteSelection(),
+            'rotate': () => this.rotate(1),
             'toggle-wire-lock': () => this.toggleWireLock(),
             'predict-compare': () => this.comparePrediction(button.dataset.id),
         };
@@ -1086,6 +1111,7 @@ export class Workspace {
             canEdit: this.editable && (!node.locked || this.lockable),
             lockable: this.lockable,
             hasLabel: node.type !== 'GROUND',
+            canRotate: this.canRotate(node),
             hiddenNote: !!node.hidden && !this.lockable,
             hidden: !!node.hidden,
             canHide: this.lockable && node.type !== 'GROUND' && node.type !== 'NOTE',

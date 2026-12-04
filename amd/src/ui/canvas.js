@@ -22,7 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {sizeOf, pinPositions, GRID} from './geometry';
+import {sizeOf, baseSizeOf, pinPositions, rotationOf, rotationTransform, rotatePoint, GRID} from './geometry';
 import {routeDc, pinDirection, dcNets} from './dcroute';
 import {TYPES, propsOf} from '../engine/dc';
 import {SEMI_TYPES} from '../engine/semi';
@@ -147,7 +147,7 @@ function wireShownValue(wire, result) {
 export class Canvas {
     /**
      * @param {Element} host element that will contain the svg
-     * @param {object} options editable flag and callbacks onToggle, onMove, onConnect, onSelect, onDelete, onNudge
+     * @param {object} options editable flag and callbacks onToggle, onMove, onConnect, onSelect, onDelete, onNudge, onRotate
      */
     constructor(host, options) {
         this.host = host;
@@ -167,6 +167,7 @@ export class Canvas {
             const p = this.localPoint(e);
             this.zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, p.x, p.y);
         }, {passive: false});
+        this.svg.addEventListener('contextmenu', (e) => this.contextMenu(e));
         host.addEventListener('keydown', (e) => this.key(e));
         this.applyView();
     }
@@ -235,7 +236,7 @@ export class Canvas {
             const {w, h} = sizeOf(n);
             x1 = Math.min(x1, n.x);
             y1 = Math.min(y1, n.y - 16);
-            x2 = Math.max(x2, n.x + w);
+            x2 = Math.max(x2, n.x + w + (rotationOf(n) % 180 ? 48 : 0));
             y2 = Math.max(y2, n.y + h);
         });
         const rect = this.svg.getBoundingClientRect();
@@ -278,7 +279,8 @@ export class Canvas {
         const taken = [];
         const obstacles = circuit.nodes.filter((n) => n.type !== 'NOTE').map((n) => {
             const {w, h} = sizeOf(n);
-            const text = n.type === 'GROUND' ? 0 : 16;
+            // The texts of an upright part stand beside it, those of a lying part above and below it.
+            const text = n.type === 'GROUND' || rotationOf(n) % 180 ? 0 : 16;
             return {id: n.id, x1: n.x, y1: n.y - text, x2: n.x + w, y2: n.y + h + text};
         });
         circuit.wires.forEach((wire) => {
@@ -321,14 +323,24 @@ export class Canvas {
         g.setAttribute('role', 'img');
         g.setAttribute('aria-label', t('node_aria', {type: t('type_' + node.type), label: node.label || node.id,
             value: this.nodeValue(node)}));
-        this.drawBody(g, node);
+        const turn = rotationTransform(node);
+        const body = turn ? svgEl('g', {'transform': turn}, g) : g;
+        this.drawBody(body, node);
+        if (turn) {
+            this.uprightTexts(g, body, node);
+        }
         if (this.isHidden(node)) {
             g.querySelectorAll('.electrolab-dc-readout').forEach((el) => {
                 el.textContent = '?';
             });
         }
+        const upright = rotationOf(node) % 180 !== 0;
         if (node.type !== 'NOTE' && node.label) {
-            this.text(g, sizeOf(node).w / 2, -6, node.label, 'electrolab-label');
+            if (upright) {
+                this.text(g, sizeOf(node).w + 4, sizeOf(node).h / 2 - 8, node.label, 'electrolab-label', 'start');
+            } else {
+                this.text(g, sizeOf(node).w / 2, -6, node.label, 'electrolab-label');
+            }
         }
         if (node.fault && this.options.lockable === true) {
             this.text(g, sizeOf(node).w / 2, sizeOf(node).h + 26, t('fault_marker', t('fault_' + node.fault.kind)),
@@ -339,6 +351,39 @@ export class Canvas {
             svgEl('circle', {'cx': p.x, 'cy': p.y, 'r': 3.5, 'class': 'electrolab-pin dc-pin'}, g);
             svgEl('circle', {'cx': p.x, 'cy': p.y, 'r': 9, 'class': 'electrolab-pin-hit', 'data-node': node.id,
                 'data-pin': name}, g);
+        });
+    }
+
+    /**
+     * Keep the texts of a turned symbol readable: a sign inside the symbol turns with it but stays upright, a reading
+     * below the symbol moves below the turned part, or beside it when the part stands upright.
+     *
+     * @param {Element} g node group
+     * @param {Element} body turned group of the symbol
+     * @param {object} node circuit node
+     */
+    uprightTexts(g, body, node) {
+        const base = baseSizeOf(node);
+        const {w, h} = sizeOf(node);
+        body.querySelectorAll('text').forEach((el) => {
+            const x = Number(el.getAttribute('x'));
+            const y = Number(el.getAttribute('y'));
+            if (y <= base.h) {
+                // The baseline is about 4 units below the middle of the text, which is what has to be turned.
+                const at = rotatePoint(node, {x, y: y - 4});
+                el.setAttribute('x', at.x);
+                el.setAttribute('y', at.y + 4);
+                el.setAttribute('text-anchor', 'middle');
+            } else if (rotationOf(node) % 180) {
+                el.setAttribute('x', w + 4);
+                el.setAttribute('y', h / 2 + 6 + (y - base.h - 12));
+                el.setAttribute('text-anchor', 'start');
+            } else {
+                el.setAttribute('x', w / 2);
+                el.setAttribute('y', h + (y - base.h));
+                el.setAttribute('text-anchor', 'middle');
+            }
+            g.appendChild(el);
         });
     }
 
@@ -400,7 +445,7 @@ export class Canvas {
      * @param {object} node circuit node
      */
     drawBody(g, node) {
-        const {w, h} = sizeOf(node);
+        const {w, h} = baseSizeOf(node);
         const ok = this.result && this.result.status === 'ok';
         const p = propsOf(node);
         if (node.type === 'NOTE') {
@@ -1079,7 +1124,21 @@ export class Canvas {
     }
 
     /**
-     * Keyboard on the drawing area: delete and nudge the selection.
+     * A right click on a component turns it by a quarter turn.
+     *
+     * @param {MouseEvent} e event
+     */
+    contextMenu(e) {
+        const nodeEl = this.options.editable ? e.target.closest('[data-node]') : null;
+        if (nodeEl) {
+            e.preventDefault();
+            this.options.onSelect({type: 'node', id: nodeEl.dataset.node});
+            this.options.onRotate(1);
+        }
+    }
+
+    /**
+     * Keyboard on the drawing area: delete, turn (R, Shift+R) and nudge the selection.
      *
      * @param {KeyboardEvent} e event
      */
@@ -1091,6 +1150,9 @@ export class Canvas {
         if (e.key === 'Delete' || e.key === 'Backspace') {
             e.preventDefault();
             this.options.onDelete();
+        } else if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            this.options.onRotate(e.shiftKey ? -1 : 1);
         } else if (arrows[e.key]) {
             e.preventDefault();
             this.options.onNudge(arrows[e.key][0] * GRID, arrows[e.key][1] * GRID);

@@ -14,7 +14,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Geometry of components: size and pin positions.
+ * Geometry of components: size, pin positions and rotation.
  *
  * @module     filter_electrolab/ui/geometry
  * @copyright  2026 Boban Blagojević
@@ -106,18 +106,101 @@ const PIN_POSITIONS = {
     TRIAC: {mt2: {x: 0, y: 20}, mt1: {x: 80, y: 20}, g: {x: 60, y: 60}},
 };
 
+export const ROTATIONS = [0, 90, 180, 270];
+
 /**
- * Size of a node in pixels.
+ * Clockwise rotation of a node in degrees. A note never turns; anything but 90, 180 and 270 counts as 0.
+ *
+ * @param {object} node circuit node
+ * @returns {number}
+ */
+export function rotationOf(node) {
+    return node.type !== 'NOTE' && ROTATIONS.includes(node.rot) ? node.rot : 0;
+}
+
+/**
+ * Size of a node as it is drawn without rotation.
+ *
+ * @param {object} node circuit node
+ * @returns {{w: number, h: number}}
+ */
+export function baseSizeOf(node) {
+    return SIZES[node.type] || {w: 40, h: 40};
+}
+
+/**
+ * Size of a node in pixels, as it stands in the drawing.
  *
  * @param {object} node circuit node
  * @returns {{w: number, h: number}}
  */
 export function sizeOf(node) {
-    return SIZES[node.type] || {w: 40, h: 40};
+    const {w, h} = baseSizeOf(node);
+    return rotationOf(node) % 180 ? {w: h, h: w} : {w, h};
 }
 
 /**
- * Pin positions relative to the node origin.
+ * A point of the unrotated symbol after the rotation of the node, relative to the node origin.
+ *
+ * @param {object} node circuit node
+ * @param {{x: number, y: number}} p point
+ * @returns {{x: number, y: number}}
+ */
+export function rotatePoint(node, p) {
+    const {w, h} = baseSizeOf(node);
+    switch (rotationOf(node)) {
+        case 90:
+            return {x: h - p.y, y: p.x};
+        case 180:
+            return {x: w - p.x, y: h - p.y};
+        case 270:
+            return {x: p.y, y: w - p.x};
+        default:
+            return {x: p.x, y: p.y};
+    }
+}
+
+/**
+ * SVG transform that turns the unrotated symbol of a node into place.
+ *
+ * @param {object} node circuit node
+ * @returns {string} empty without a rotation
+ */
+export function rotationTransform(node) {
+    const rot = rotationOf(node);
+    if (!rot) {
+        return '';
+    }
+    const shift = rotatePoint(node, {x: 0, y: 0});
+    return `translate(${shift.x},${shift.y}) rotate(${rot})`;
+}
+
+/**
+ * Turn a node by quarter turns around its middle. The origin moves by whole grid steps, so that pins stay on the grid and
+ * four turns in one direction, or a turn and the turn back, restore the position.
+ *
+ * @param {object} node circuit node, changed in place
+ * @param {number} turns quarter turns, positive is clockwise
+ */
+export function rotateNode(node, turns) {
+    if (node.type === 'NOTE') {
+        return;
+    }
+    const before = sizeOf(node);
+    const rot = ((rotationOf(node) + turns * 90) % 360 + 360) % 360;
+    if (rot) {
+        node.rot = rot;
+    } else {
+        delete node.rot;
+    }
+    const after = sizeOf(node);
+    // Truncation towards zero is symmetric; adding 0 turns -0 into 0.
+    node.x += Math.trunc((before.w - after.w) / 2 / GRID) * GRID + 0;
+    node.y += Math.trunc((before.h - after.h) / 2 / GRID) * GRID + 0;
+}
+
+/**
+ * Pin positions relative to the node origin, with the rotation applied.
  *
  * @param {object} node circuit node
  * @returns {{pins: object}} map from pin name to {x, y}
@@ -127,7 +210,7 @@ export function pinPositions(node) {
     if (!TYPES.includes(node.type)) {
         return result;
     }
-    const {w, h} = sizeOf(node);
+    const {w, h} = baseSizeOf(node);
     const names = pinsOf(node) || [];
     if (PIN_POSITIONS[node.type]) {
         result.pins = Object.assign({}, PIN_POSITIONS[node.type]);
@@ -137,5 +220,8 @@ export function pinPositions(node) {
         result.pins[names[0]] = {x: 0, y: h / 2};
         result.pins[names[1]] = {x: w, y: h / 2};
     }
+    Object.keys(result.pins).forEach((name) => {
+        result.pins[name] = rotatePoint(node, result.pins[name]);
+    });
     return result;
 }

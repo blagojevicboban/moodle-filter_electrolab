@@ -515,6 +515,7 @@ $string['regulator_limit'] = 'Current limit';
 $string['regulator_off'] = 'Off';
 $string['regulator_regulating'] = 'Regulating';
 $string['reset'] = 'Reset circuit';
+$string['rotate'] = 'Rotate 90° (R)';
 $string['scope_error_bad_tran'] = 'The stop time and the time step must be positive, and the step must not be larger than the stop time.';
 $string['scope_error_too_many_steps'] = 'Too many time steps (the limit is 20000): raise the time step or lower the stop time.';
 $string['scope_final'] = 'Final';

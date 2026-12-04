@@ -41,6 +41,7 @@
             "canEdit": true,
             "lockable": false,
             "hasLabel": true,
+            "canRotate": true,
             "hiddenNote": false,
             "hidden": false,
             "canHide": false,
@@ -163,6 +164,9 @@
     </select>
 </label>
 {{/pins}}
+{{#canRotate}}
+<button type="button" class="btn btn-outline-secondary btn-sm" data-action="rotate">{{#str}} rotate, filter_electrolab {{/str}}</button>
+{{/canRotate}}
 {{#canEdit}}
 <button type="button" class="btn btn-outline-danger btn-sm" data-action="delete">{{#str}} delete, filter_electrolab {{/str}}</button>
 {{/canEdit}}
