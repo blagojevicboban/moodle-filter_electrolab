@@ -78,7 +78,7 @@ const FORWARD_CURRENT = 1e-5;
 export const TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'GROUND', 'RESISTOR', 'POTENTIOMETER', 'SWITCH', 'SWITCH_SPDT', 'LAMP',
     'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', 'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE',
-    'SWITCH_TIMED', 'TRANSFORMER', ...OPAMP_TYPES, ...REGULATOR_TYPES, ...SEMI_TYPES,
+    'SWITCH_TIMED', 'TRANSFORMER', 'JUNCTION', ...OPAMP_TYPES, ...REGULATOR_TYPES, ...SEMI_TYPES,
     ...PART_TYPES, ...DEPENDENT_TYPES, ...THREE_TYPES, ...THY_TYPES,
     ...OPTO_TYPES, ...LOGIC_TYPES, ...INSTRUMENT_TYPES,
 ];
@@ -107,6 +107,8 @@ const PINS = {
     VOLTAGE_SOURCE: ['p', 'n'],
     CURRENT_SOURCE: ['p', 'n'],
     GROUND: ['gnd'],
+    // A branching point of wires: it has no equations, the wires on its pin are one net.
+    JUNCTION: ['n'],
     RESISTOR: ['a', 'b'],
     POTENTIOMETER: ['a', 'w', 'b'],
     SWITCH: ['a', 'b'],

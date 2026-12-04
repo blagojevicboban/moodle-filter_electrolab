@@ -73,11 +73,14 @@ const SIZES = {
     THREE_PHASE_SOURCE: {w: 80, h: 80},
     THREE_PHASE_LOAD: {w: 80, h: 80},
     GROUND: {w: 40, h: 40},
+    // A junction is a point: its origin is its pin.
+    JUNCTION: {w: 0, h: 0},
     NOTE: {w: 120, h: 40},
 };
 
 // Parts with more than two pins: pin positions relative to the node origin.
 const PIN_POSITIONS = {
+    JUNCTION: {n: {x: 0, y: 0}},
     POTENTIOMETER: {a: {x: 0, y: 20}, b: {x: 80, y: 20}, w: {x: 40, y: 0}},
     SWITCH_SPDT: {c: {x: 0, y: 30}, a: {x: 80, y: 10}, b: {x: 80, y: 50}},
     WATTMETER: {ip: {x: 0, y: 30}, 'in': {x: 60, y: 30}, vp: {x: 18, y: 60}, vn: {x: 42, y: 60}},
@@ -115,7 +118,7 @@ export const ROTATIONS = [0, 90, 180, 270];
  * @returns {number}
  */
 export function rotationOf(node) {
-    return node.type !== 'NOTE' && ROTATIONS.includes(node.rot) ? node.rot : 0;
+    return !['JUNCTION', 'NOTE'].includes(node.type) && ROTATIONS.includes(node.rot) ? node.rot : 0;
 }
 
 /**
@@ -183,7 +186,7 @@ export function rotationTransform(node) {
  * @param {number} turns quarter turns, positive is clockwise
  */
 export function rotateNode(node, turns) {
-    if (node.type === 'NOTE') {
+    if (['JUNCTION', 'NOTE'].includes(node.type)) {
         return;
     }
     const before = sizeOf(node);

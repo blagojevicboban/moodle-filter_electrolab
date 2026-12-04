@@ -584,6 +584,7 @@ export const STR = {
     type_FUSE: 'Fuse',
     type_GROUND: 'Ground (0 V)',
     type_INDUCTOR: 'Inductor',
+    type_JUNCTION: 'Junction',
     type_LAMP: 'Lamp',
     type_LCR_METER: 'LCR meter',
     type_LDR: 'Light dependent resistor (LDR)',

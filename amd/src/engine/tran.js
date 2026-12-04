@@ -177,7 +177,7 @@ export function runTransient(input, opts) {
         out.net.push([]);
     }
     circuit.nodes.forEach((node) => {
-        if (['GROUND', 'NOTE', 'OHMMETER'].includes(node.type)) {
+        if (['GROUND', 'JUNCTION', 'NOTE', 'OHMMETER'].includes(node.type)) {
             return;
         }
         (isTransformer(node) ? [node.id, node.id + ':s'] : [node.id]).forEach((key) => {

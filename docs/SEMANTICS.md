@@ -534,3 +534,8 @@ last gate time of the run, frequency = count / gate, resolution = 1 / gate; coun
 shorter than the gate time. A signal that does not cross zero is not counted.
 
 - Golden corpus: tests/fixtures/golden-instr.
+
+## Junctions
+
+`JUNCTION` (pin `n`) is a point where wires branch. It has no properties and no equations: the wires on its pin are one
+net, as with any pin. It does not count as a part in `max_parts`, `allowed_parts` and `forbidden_parts`.

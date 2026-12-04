@@ -19,6 +19,8 @@ Embed a circuit in any text that the filter processes:
 <div data-electrolab="1" data-mode="readonly" data-circuit='{"schema":"electrolab-v1", ...}'></div>
 ```
 
+Drag from a wire, or onto a wire, to branch it: a junction (part `JUNCTION`, pin `n`) is put there, and wires are joined again when a branch is deleted.
+
 In the editor `R` and `Shift+R`, a right click or the button in the properties turn a component by 90° (node field `rot`).
 
 Attributes: `data-preset` (any of the 65 preset IDs), `data-circuit` (`electrolab-v1` JSON), `data-mode` (`sandbox` or `readonly`), `data-analyzer="0"` (hide the measurement table), `data-presets="0"` (hide the exercise menu).

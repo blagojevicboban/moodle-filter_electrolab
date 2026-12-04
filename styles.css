@@ -199,6 +199,28 @@
     pointer-events: none;
 }
 
+.electrolab-svg .electrolab-junction,
+.electrolab-svg .electrolab-dot {
+    fill: currentColor;
+    stroke: none;
+}
+
+.electrolab-svg .electrolab-junction {
+    cursor: move;
+}
+
+.electrolab-svg .electrolab-dot.dc-hot {
+    fill: #d97706;
+}
+
+.electrolab-svg .electrolab-dot.dc-gnd {
+    fill: var(--el-zero);
+}
+
+.electrolab-svg .electrolab-dot.dc-short {
+    fill: #dc2626;
+}
+
 .electrolab-svg .electrolab-pin-hit {
     fill: transparent;
     cursor: crosshair;

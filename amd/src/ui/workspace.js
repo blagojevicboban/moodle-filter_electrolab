@@ -32,6 +32,7 @@ import {analyzeAc} from '../engine/ac';
 import {History} from './history';
 import {PRESETS, CURRICULUM, getPreset} from './presets';
 import {sizeOf, rotateNode, GRID} from './geometry';
+import {connectEnds, tidyJunctions} from './junctions';
 import {t} from './strings';
 import {fullscreenButton} from '../fullscreen';
 import {downloadSvg, downloadPng} from './exporter';
@@ -58,7 +59,7 @@ const PALETTE = [
     {key: 'amplifiers', types: OPAMP_TYPES.concat(DEPENDENT_TYPES)},
     {key: 'dynamic', types: DYNAMIC},
     {key: 'three', types: THREE_TYPES},
-    {key: 'other', types: ['NOTE']},
+    {key: 'other', types: ['JUNCTION', 'NOTE']},
 ];
 
 // Parts that a diagnosis question can name, kinds of fault a student can choose from and the quantities of a prediction.
@@ -369,6 +370,7 @@ export class Workspace {
             onToggle: (id) => this.toggle(id),
             onMove: (id, x, y, final) => this.moveNode(id, x, y, final),
             onRotate: (turns) => this.rotate(turns),
+            onBranch: (from, to) => this.branch(from, to),
             onConnect: (from, to) => this.connect(from, to),
             onSelect: (sel) => this.select(sel),
             onDelete: () => this.deleteSelection(),
@@ -669,7 +671,7 @@ export class Workspace {
      * @returns {boolean}
      */
     canRotate(node) {
-        return node.type !== 'NOTE' && this.editable && (!node.locked || this.lockable);
+        return !['JUNCTION', 'NOTE'].includes(node.type) && this.editable && (!node.locked || this.lockable);
     }
 
     /**
@@ -682,6 +684,25 @@ export class Workspace {
         if (node && this.canRotate(node)) {
             rotateNode(node, turns);
             this.commit();
+        }
+    }
+
+    /**
+     * Connect two ends of which at least one is a point on a wire: that wire is split by a junction there.
+     *
+     * @param {{pin: string}|{wire: string, point: object}} from first end
+     * @param {{pin: string}|{wire: string, point: object}} to second end
+     */
+    branch(from, to) {
+        if (this.editable) {
+            const changed = connectEnds(this.circuit, from, to, {
+                lockable: this.lockable,
+                nodeId: () => this.nextNodeId('junction'),
+                wireId: () => this.nextWireId(),
+            });
+            if (changed) {
+                this.commit();
+            }
         }
     }
 
@@ -730,17 +751,48 @@ export class Workspace {
                 return;
             }
             this.circuit.wires = this.circuit.wires.filter((w) => w.id !== sel.id);
+            tidyJunctions(this.circuit, [wire.from, wire.to].map((key) => key.split(':')[0]), this.lockable);
         } else {
             const node = this.node(sel.id);
             if (!node || (node.locked && !this.lockable)) {
                 return;
             }
-            this.circuit.nodes = this.circuit.nodes.filter((n) => n.id !== sel.id);
-            this.circuit.wires = this.circuit.wires.filter((w) => w.from.split(':')[0] !== sel.id &&
-                w.to.split(':')[0] !== sel.id);
+            this.deleteNode(node);
         }
         this.selection = null;
         this.commit();
+    }
+
+    /**
+     * Remove a node with its wires. A junction between two wires leaves them joined, and junctions at the far ends of the
+     * removed wires are cleaned up.
+     *
+     * @param {object} node circuit node
+     */
+    deleteNode(node) {
+        const touches = (w) => [w.from, w.to].some((key) => key.split(':')[0] === node.id);
+        const own = this.circuit.wires.filter(touches);
+        if (node.type === 'JUNCTION' && own.length === 2) {
+            tidyJunctions(this.circuit, [node.id], this.lockable);
+            return;
+        }
+        this.circuit.nodes = this.circuit.nodes.filter((n) => n !== node);
+        this.circuit.wires = this.circuit.wires.filter((w) => !touches(w));
+        tidyJunctions(this.circuit, [].concat(...own.map((w) => [w.from, w.to])).map((key) => key.split(':')[0]), this.lockable);
+    }
+
+    /**
+     * A node id that is not used yet.
+     *
+     * @param {string} prefix start of the id
+     * @returns {string}
+     */
+    nextNodeId(prefix) {
+        let n = 1;
+        while (this.node(prefix + n)) {
+            n++;
+        }
+        return prefix + n;
     }
 
     /**
@@ -1110,11 +1162,11 @@ export class Workspace {
             locked: !!node.locked,
             canEdit: this.editable && (!node.locked || this.lockable),
             lockable: this.lockable,
-            hasLabel: node.type !== 'GROUND',
+            hasLabel: !['GROUND', 'JUNCTION'].includes(node.type),
             canRotate: this.canRotate(node),
             hiddenNote: !!node.hidden && !this.lockable,
             hidden: !!node.hidden,
-            canHide: this.lockable && node.type !== 'GROUND' && node.type !== 'NOTE',
+            canHide: this.lockable && !['GROUND', 'JUNCTION', 'NOTE'].includes(node.type),
             fault: this.lockable ? this.faultContext(node) : null,
             fields: (node.hidden && !this.lockable ? [] : FIELDS[node.type] || []).map((f) => ({
                 key: f.key, label: t(f.str), min: f.min, max: f.max, step: f.step, value: p[f.key],
@@ -1451,7 +1503,7 @@ export class Workspace {
         if (!this.result || this.result.status !== 'ok') {
             return {hasTable: false, message: this.statusText()};
         }
-        const shown = (n) => TYPES.includes(n.type) && n.type !== 'GROUND' && !THREE_TYPES.includes(n.type);
+        const shown = (n) => TYPES.includes(n.type) && !['GROUND', 'JUNCTION'].includes(n.type) && !THREE_TYPES.includes(n.type);
         const rows = this.circuit.nodes.filter(shown).map((n) => {
             const v = this.result.voltages[n.id] || 0;
             const cur = this.result.currents[n.id] || 0;

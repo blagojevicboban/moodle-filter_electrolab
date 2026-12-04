@@ -57,7 +57,7 @@ export function isAc(circuit) {
  */
 export function signalOptions(circuit) {
     const out = [];
-    circuit.nodes.filter((n) => !['GROUND', 'NOTE', 'OHMMETER'].includes(n.type)).forEach((n) => {
+    circuit.nodes.filter((n) => !['GROUND', 'JUNCTION', 'NOTE', 'OHMMETER'].includes(n.type)).forEach((n) => {
         const name = n.label || n.id;
         if (THREE_TYPES.includes(n.type)) {
             const add = (kind, tag, label, unit) => out.push({spec: kind + ':' + n.id + ':' + tag, label, unit});
