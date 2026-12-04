@@ -1,6 +1,6 @@
 {
   "name": "ls-high",
-  "description": "The same voltage is high for 74LS",
+  "description": "A voltage between the CMOS thresholds is high for 74LS",
   "circuit": {
     "schema": "electrolab-v1",
     "meta": {},
@@ -10,7 +10,7 @@
         "type": "VOLTAGE_SOURCE",
         "label": "VA",
         "props": {
-          "voltage": 2.5
+          "voltage": 2.4
         }
       },
       {
@@ -82,13 +82,13 @@
   "expected": {
     "status": "ok",
     "voltages": {
-      "va": 2.5,
+      "va": 2.4,
       "vb": 0,
       "u1": 0.249938,
       "rl": 0.249938
     },
     "currents": {
-      "va": -0.000217,
+      "va": -0.000226,
       "vb": 0,
       "u1": 0.000002499,
       "rl": 0.000002

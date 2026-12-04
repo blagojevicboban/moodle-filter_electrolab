@@ -65,7 +65,7 @@ const gate = (props, a, b, load = 100000) => circuit(
     add(name + '-11', 'Gate ' + name.toUpperCase() + ' with both inputs 1', gate({kind}, 5, 5));
 });
 add('hc-between', 'A 74HC input between the thresholds keeps the initial low level', gate({kind: 0}, 2.5, 0));
-add('ls-high', 'The same voltage is high for 74LS', gate({kind: 0, family: 1}, 2.5, 0));
+add('ls-high', 'A voltage between the CMOS thresholds is high for 74LS', gate({kind: 0, family: 1}, 2.4, 0));
 add('ls-loaded', 'The 74LS output voltage falls under load', gate({kind: 0, family: 1}, 0, 0, 1000));
 add('cd-12v', 'A 4000 gate on 12 V', gate({kind: 1, family: 2, vcc: 12}, 12, 9));
 add('ls-open-input', 'An open 74LS input reads high', circuit([part('u1', 'LOGIC_GATE', {kind: 0, family: 1}), R('rl', 100000),
