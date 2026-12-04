@@ -394,3 +394,27 @@
         height: 280px;
     }
 }
+
+/* Full screen of the workspace (filter_electrolab/fullscreen), when the browser cannot do it itself. */
+html.electrolab-noscroll,
+html.electrolab-noscroll body {
+    overflow: hidden;
+}
+
+.electrolab-fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    margin: 0;
+    overflow: auto;
+    background-color: var(--bs-body-bg, #fff);
+}
+
+.electrolab-workspace.electrolab-fullscreen {
+    padding: 0.75rem;
+}
+
+.electrolab-workspace.electrolab-fullscreen .electrolab-canvas,
+.electrolab-workspace.electrolab-fullscreen .electrolab-svg {
+    min-height: 70vh;
+}
