@@ -46,6 +46,8 @@ import {REGULATOR_DEFAULTS, REGULATOR_RANGES, REGULATOR_MODELS} from '../engine/
 import {PART_DEFAULTS, PART_RANGES, EXTRA_RANGES, RESISTOR_MODELS, isTransformer} from '../engine/parts';
 import {DEPENDENT_TYPES, DEPENDENT_DEFAULTS, DEPENDENT_RANGES} from '../engine/dependent';
 import {FAULT_PINS, FAULT_DRIFT} from '../engine/faults';
+import {INSTRUMENT_DEFAULTS, INSTRUMENT_RANGES} from '../engine/instruments';
+import {withInstruments, instrumentState} from './instruments';
 
 const PALETTE = [
     {
@@ -79,6 +81,8 @@ const DEFAULTS = {
     VOLTMETER: {label: 'VM'},
     AMMETER: {label: 'AM'},
     OHMMETER: {label: 'OM'},
+    LCR_METER: {label: 'LCR', props: Object.assign({}, INSTRUMENT_DEFAULTS.LCR_METER)},
+    FREQ_COUNTER: {label: 'Hz', props: Object.assign({}, INSTRUMENT_DEFAULTS.FREQ_COUNTER)},
     NOTE: {label: 'Note'},
     CAPACITOR: {label: 'C', props: {capacitance: 1e-6, v0: 0}},
     INDUCTOR: {label: 'L', props: {inductance: 1e-3, i0: 0}},
@@ -243,6 +247,16 @@ DEPENDENT_TYPES.forEach((type) => {
 });
 Object.keys(EXTRA_RANGES).forEach((type) => {
     FIELDS[type] = FIELDS[type].concat(rangeFields(EXTRA_RANGES[type]));
+});
+
+const INSTRUMENT_FIELD_STRINGS = {
+    VOLTMETER: {range: 'prop_range', 'class': 'prop_class', rv: 'prop_rv'},
+    AMMETER: {range: 'prop_range', 'class': 'prop_class', ri: 'prop_meter_ri'},
+    LCR_METER: {f: 'prop_test_f'},
+    FREQ_COUNTER: {gate: 'prop_gate_time'},
+};
+Object.keys(INSTRUMENT_RANGES).forEach((type) => {
+    FIELDS[type] = rangeFields(INSTRUMENT_RANGES[type]).map((f) => Object.assign(f, {str: INSTRUMENT_FIELD_STRINGS[type][f.key]}));
 });
 
 // Parts with ready models: the model list and the properties a custom model starts from.
@@ -421,8 +435,12 @@ export class Workspace {
      * @returns {object} result of solveCircuit()
      */
     solve() {
-        const result = solveCircuit(this.circuit);
-        if (result.status !== 'ok' || !isAc(this.circuit)) {
+        const solved = solveCircuit(this.circuit);
+        if (solved.status !== 'ok') {
+            return solved;
+        }
+        const result = withInstruments(this.circuit, solved);
+        if (!isAc(this.circuit)) {
             return result;
         }
         const ac = analyzeAc(this.circuit, {frequency: acSettings(this.circuit).frequency});
@@ -1268,6 +1286,14 @@ export class Workspace {
      * @returns {object[]} selects for the inspector template
      */
     selectsOf(node, p) {
+        if (node.type === 'VOLTMETER' || node.type === 'AMMETER') {
+            return [{
+                key: 'display', label: t('prop_display'),
+                options: [0, 1].map((v) => ({
+                    value: v, label: t(v ? 'display_analog' : 'display_digital'), selected: p.display === v,
+                })),
+            }];
+        }
         if (node.type === 'LOGIC_GATE') {
             return [['kind', 'prop_gate_kind', LOGIC_KINDS], ['family', 'prop_gate_family', LOGIC_FAMILIES]].map(
                 ([key, label, names]) => ({
@@ -1358,7 +1384,7 @@ export class Workspace {
             warn = this.result.fuses[n.id].blown;
             state = t(warn ? 'fuse_blown' : 'fuse_ok');
         } else {
-            return this.activeState(n);
+            return instrumentState(n, this.result) || this.activeState(n);
         }
         return {state, warn};
     }

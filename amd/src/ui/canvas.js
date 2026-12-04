@@ -34,6 +34,7 @@ import {
     drawSemiSymbol, drawReactiveSymbol, drawOpampSymbol, drawRegulatorSymbol, drawThyristorSymbol, drawOptoSymbol,
     drawGateSymbol, formatSI,
 } from './symbols';
+import {instrumentReading, meterAccuracy, errorText} from './instruments';
 import {t} from './strings';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -370,6 +371,9 @@ export class Canvas {
         if (node.type === 'OHMMETER') {
             return this.ohmReading(node);
         }
+        if (node.type === 'LCR_METER' || node.type === 'FREQ_COUNTER') {
+            return instrumentReading(node, this.result);
+        }
         if (node.type === 'VOLTAGE_SOURCE') {
             return formatVolts(propsOf(node).voltage);
         }
@@ -379,10 +383,7 @@ export class Canvas {
         if (node.type === 'CURRENT_SOURCE') {
             return formatAmps(propsOf(node).current);
         }
-        if (node.type === 'WATTMETER') {
-            return formatWatts(this.result.powers[node.id] || 0);
-        }
-        if (node.type === 'LAMP' || node.type === 'FUSE') {
+        if (['WATTMETER', 'LAMP', 'FUSE'].includes(node.type)) {
             return formatWatts(this.result.powers[node.id] || 0);
         }
         const info = this.result.semis ? this.result.semis[node.id] : null;
@@ -432,7 +433,7 @@ export class Canvas {
             }
         } else if (node.type === 'LED') {
             this.drawLed(g, node, w, h, ok);
-        } else if (['VOLTMETER', 'AMMETER', 'OHMMETER'].includes(node.type)) {
+        } else if (['VOLTMETER', 'AMMETER', 'OHMMETER', 'LCR_METER', 'FREQ_COUNTER'].includes(node.type)) {
             this.drawMeter(g, node, w, h, ok);
         } else {
             this.drawExtra(g, node, w, h, ok);
@@ -894,7 +895,7 @@ export class Canvas {
     }
 
     /**
-     * Draw a voltmeter or ammeter with live reading.
+     * Draw a meter or instrument with its live reading; a meter with a measuring range also shows its error.
      *
      * @param {Element} g node group
      * @param {object} node meter node
@@ -905,13 +906,22 @@ export class Canvas {
     drawMeter(g, node, w, h, ok) {
         const isV = node.type === 'VOLTMETER';
         const diode = node.type === 'OHMMETER' && propsOf(node).mode === 1;
-        const symbol = diode ? '▷|' : {VOLTMETER: 'V', AMMETER: 'A', OHMMETER: 'Ω'}[node.type];
+        const symbol = diode ? '▷|' :
+            {VOLTMETER: 'V', AMMETER: 'A', OHMMETER: 'Ω', LCR_METER: 'LCR', FREQ_COUNTER: 'Hz'}[node.type];
+        const info = ok ? meterAccuracy(node, this.result) : null;
         svgEl('path', {'d': `M0,20 H14 M46,20 H${w}`, 'class': 'electrolab-dc-stroke'}, g);
-        svgEl('circle', {'cx': 30, 'cy': 20, 'r': 16, 'class': 'electrolab-body dc-meter'}, g);
-        this.text(g, 30, 25, symbol, 'electrolab-type');
+        if (info && propsOf(node).display === 1) {
+            this.drawNeedle(g, node, info);
+            this.text(g, 30, 33, symbol, 'electrolab-dc-readout');
+        } else {
+            svgEl('circle', {'cx': 30, 'cy': 20, 'r': 16, 'class': 'electrolab-body dc-meter'}, g);
+            this.text(g, 30, 25, symbol, node.type === 'LCR_METER' ? 'electrolab-dc-readout' : 'electrolab-type');
+        }
         let reading = '—';
         if (ok) {
-            if (node.type === 'OHMMETER') {
+            if (node.type === 'LCR_METER' || node.type === 'FREQ_COUNTER') {
+                reading = instrumentReading(node, this.result);
+            } else if (node.type === 'OHMMETER') {
                 reading = this.ohmReading(node);
             } else {
                 reading = isV ? formatVolts(this.result.voltages[node.id] || 0) :
@@ -919,6 +929,30 @@ export class Canvas {
             }
         }
         this.text(g, 30, h + 12, reading, 'electrolab-dc-readout');
+        if (info) {
+            this.text(g, 30, h + 24, errorText(node, info), 'electrolab-dc-readout');
+        }
+    }
+
+    /**
+     * Draw the dial of an analog meter: a scale from zero to the range and the needle.
+     *
+     * @param {Element} g node group
+     * @param {object} node meter node
+     * @param {object} info accuracy of the reading, with the range
+     */
+    drawNeedle(g, node, info) {
+        const values = node.type === 'VOLTMETER' ? this.result.voltages : this.result.currents;
+        const part = Math.min(Math.abs(values[node.id] || 0) / info.range, 1.05);
+        const angle = (-50 + 100 * part) * Math.PI / 180;
+        const at = (a, r) => (30 + r * Math.sin(a)).toFixed(1) + ',' + (26 - r * Math.cos(a)).toFixed(1);
+        svgEl('rect', {'x': 14, 'y': 2, 'width': 32, 'height': 34, 'rx': 3, 'class': 'electrolab-body dc-meter'}, g);
+        const ticks = [0, 1, 2, 3, 4].map((k) => {
+            const a = (-50 + 25 * k) * Math.PI / 180;
+            return 'M' + at(a, 17) + ' L' + at(a, 20);
+        }).join(' ');
+        svgEl('path', {'d': ticks, 'class': 'electrolab-dc-stroke'}, g);
+        svgEl('path', {'d': 'M30,26 L' + at(angle, 19), 'class': 'electrolab-dc-stroke'}, g);
     }
 
     /**

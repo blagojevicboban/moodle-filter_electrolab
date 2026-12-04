@@ -33,6 +33,9 @@ import {
 import {
     LOGIC_TYPES, LOGIC_PINS, LOGIC_DEFAULTS, LOGIC_RANGES, logicOk, newGate, gateBranches, updateGate, readGate,
 } from './logic';
+import {
+    INSTRUMENT_TYPES, INSTRUMENT_PINS, INSTRUMENT_DEFAULTS, INSTRUMENT_RANGES, accuracy, precise, meterCurrent,
+} from './instruments';
 import {OPTO_TYPES, OPTO_PINS, OPTO_DEFAULTS, OPTO_RANGES, expandOpto} from './opto';
 import {
     OPAMP_TYPES, OPAMP_PINS, OPAMP_DEFAULTS, OPAMP_RANGES, OPAMP_SWITCHES, opampGain, opampLagFactor, opampNextState,
@@ -77,7 +80,7 @@ export const TYPES = [
     'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', 'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE',
     'SWITCH_TIMED', 'TRANSFORMER', ...OPAMP_TYPES, ...REGULATOR_TYPES, ...SEMI_TYPES,
     ...PART_TYPES, ...DEPENDENT_TYPES, ...THREE_TYPES, ...THY_TYPES,
-    ...OPTO_TYPES, ...LOGIC_TYPES,
+    ...OPTO_TYPES, ...LOGIC_TYPES, ...INSTRUMENT_TYPES,
 ];
 
 // Parts that carry a measured or source current through a branch row of the MNA matrix.
@@ -129,6 +132,7 @@ const PINS = {
     ...THY_PINS,
     ...OPTO_PINS,
     ...LOGIC_PINS,
+    ...INSTRUMENT_PINS,
 };
 
 /**
@@ -166,6 +170,7 @@ const DEFAULT_PROPS = {
     ...THY_DEFAULTS,
     ...OPTO_DEFAULTS,
     ...LOGIC_DEFAULTS,
+    ...INSTRUMENT_DEFAULTS,
 };
 
 // Allowed range [min, max] of every numeric property; switch positions must be 0 or 1.
@@ -193,9 +198,11 @@ const RANGES = {
     ...THY_RANGES,
     ...OPTO_RANGES,
     ...LOGIC_RANGES,
+    ...INSTRUMENT_RANGES,
 };
 const SWITCH_PROPS = {
     SWITCH: 'closed', SWITCH_SPDT: 'pos', SWITCH_TIMED: 'closed', TRANSFORMER: 'ideal', AUTOTRANSFORMER: 'ideal', OHMMETER: 'mode',
+    VOLTMETER: 'display', AMMETER: 'display',
 };
 const WAVE_SHAPES = ['sine', 'square', 'triangle', 'pulse'];
 
@@ -831,8 +838,9 @@ function stampNode(ctx, node) {
     const net = (pin) => pinNet.get(node.id + ':' + pin);
     const p = propsOf(node);
     const gClosed = 1 / R_SWITCH_CLOSED;
-    if (['RESISTOR', 'LAMP'].includes(node.type)) {
-        stampConductance(a, net('a'), net('b'), 1 / p.resistance);
+    const fixed = fixedConductance(node.type, p);
+    if (fixed) {
+        stampConductance(a, net(fixed[0]), net(fixed[1]), fixed[2]);
         return;
     }
     if (stampCoupled(ctx, node, net, p)) {
@@ -880,6 +888,20 @@ function stampNode(ctx, node) {
             }
             break;
     }
+}
+
+/**
+ * The conductance of a part that is only a resistance: a resistor, a lamp or a voltmeter with an internal resistance.
+ *
+ * @param {string} type part type
+ * @param {object} p properties
+ * @returns {Array|null} [pin, pin, conductance] or null for other parts
+ */
+function fixedConductance(type, p) {
+    if (type === 'VOLTMETER') {
+        return ['p', 'n', meterCurrent(1, p.rv)];
+    }
+    return type === 'RESISTOR' || type === 'LAMP' ? ['a', 'b', 1 / p.resistance] : null;
 }
 
 /**
@@ -946,6 +968,9 @@ function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = nul
         if (node.type === 'BATTERY') {
             // The terminal voltage is the EMF minus the drop on the internal resistance.
             a[row][row] -= propsOf(node).rint;
+        }
+        if (node.type === 'AMMETER') {
+            a[row][row] -= propsOf(node).ri;
         }
         stampDependent(a, pinNet, node, propsOf(node), row);
     });
@@ -1245,8 +1270,6 @@ function readPart(ctx, node) {
             return {v: round6(vOf('a', 'b')), i: round9(reactiveCurrent(ctx, node, vOf('a', 'b')))};
         case 'AMMETER':
             return {v: round6(vOf('p', 'n')), i: round6(sol[branchIdx.get(node.id)])};
-        case 'VOLTMETER':
-            return {v: round6(vOf('p', 'n')), i: 0};
         case 'OPAMP':
             return {v: round6(netVoltage(sol, pinNet.get(node.id + ':out'))), i: round6(-sol[branchIdx.get(node.id)])};
         case 'WATTMETER':
@@ -1269,9 +1292,25 @@ function readPart(ctx, node) {
             return {v: round6(vOf('a', 'b')), i: iaw, power: round6(round6(vaw * iaw) + round6(vwb * iwb)), wiper: iwb};
         }
         default:
-            return readSwitching(ctx, node, vOf) || (SEMI_TYPES.includes(node.type) ? readSemi(node, vOf) :
+            return readProbe(node, p, vOf) ||
+                readSwitching(ctx, node, vOf) || (SEMI_TYPES.includes(node.type) ? readSemi(node, vOf) :
                 readDependent(node, p, vOf, sol[branchIdx.get(node.id)]));
     }
+}
+
+/**
+ * Readings of a part that only looks at the voltage across its pins: a voltmeter, an LCR meter or a frequency counter.
+ *
+ * @param {object} node circuit node
+ * @param {object} p properties
+ * @param {Function} vOf voltage between two pins
+ * @returns {{v: number, i: number}|null} null for other parts
+ */
+function readProbe(node, p, vOf) {
+    if (node.type !== 'VOLTMETER' && !INSTRUMENT_TYPES.includes(node.type)) {
+        return null;
+    }
+    return {v: round6(vOf('p', 'n')), i: round9(meterCurrent(vOf('p', 'n'), p.rv))};
 }
 
 /**
@@ -1363,6 +1402,29 @@ function collectThyristor(out, ctx, node) {
 }
 
 /**
+ * Add the charge and energy of a capacitor and the accuracy of a meter with a measuring range to the result.
+ *
+ * @param {object} out result, mutated
+ * @param {object} node circuit node
+ * @param {object} p its properties
+ * @param {{v: number, i: number}} r readings
+ */
+function collectStored(out, node, p, r) {
+    if (node.type === 'CAPACITOR') {
+        out.charges = out.charges || {};
+        out.energies = out.energies || {};
+        out.charges[node.id] = precise(p.capacitance * r.v);
+        out.energies[node.id] = precise(p.capacitance * r.v * r.v / 2);
+        return;
+    }
+    const info = ['VOLTMETER', 'AMMETER'].includes(node.type) ? accuracy(p, node.type === 'VOLTMETER' ? r.v : r.i) : null;
+    if (info) {
+        out.meters = out.meters || {};
+        out.meters[node.id] = info;
+    }
+}
+
+/**
  * Readings of a logic gate, added to the result.
  *
  * @param {object} out result, mutated
@@ -1427,6 +1489,7 @@ function collectResults(circuit, ctx) {
         const p = propsOf(node);
         out.voltages[node.id] = r.v;
         out.currents[node.id] = r.i;
+        collectStored(out, node, p, r);
         if (r.semi) {
             out.semis[node.id] = r.semi;
         }
@@ -1989,6 +2052,13 @@ export function runCase(testCase) {
     }
     if (res.gates) {
         out.gates = res.gates;
+    }
+    if (res.meters) {
+        out.meters = res.meters;
+    }
+    if (testCase.run.stored && res.charges) {
+        out.charges = res.charges;
+        out.energies = res.energies;
     }
     return out;
 }
