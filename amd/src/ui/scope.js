@@ -68,6 +68,14 @@ export function probeOptions(circuit) {
             });
             return;
         }
+        if (n.type === 'TRANSFORMER') {
+            ['', ':s'].forEach((side) => {
+                const winding = name + (side ? ' 2' : ' 1');
+                out.push({spec: 'v:' + n.id + side, label: 'V(' + winding + ')', unit: 'V'});
+                out.push({spec: 'i:' + n.id + side, label: 'I(' + winding + ')', unit: 'A'});
+            });
+            return;
+        }
         out.push({spec: 'v:' + n.id, label: 'V(' + name + ')', unit: 'V'});
         if (n.type !== 'VOLTMETER') {
             out.push({spec: 'i:' + n.id, label: 'I(' + name + ')', unit: 'A'});

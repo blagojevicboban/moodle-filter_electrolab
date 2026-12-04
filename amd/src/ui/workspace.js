@@ -37,6 +37,7 @@ import {validateCircuit, solveCircuit, TYPES, pinsOf, propsOf} from '../engine/d
 import {SEMI_TYPES, SEMI_DEFAULTS, SEMI_RANGES, SEMI_MODELS} from '../engine/semi';
 import {THREE_TYPES, THREE_DEFAULTS, THREE_RANGES} from '../engine/three';
 import {OPAMP_TYPES, OPAMP_DEFAULTS, OPAMP_RANGES} from '../engine/opamp';
+import {REGULATOR_DEFAULTS, REGULATOR_RANGES, REGULATOR_MODELS} from '../engine/regulator';
 import {FAULT_PINS, FAULT_DRIFT} from '../engine/faults';
 
 const PALETTE = [
@@ -77,6 +78,7 @@ const DEFAULTS = {
     SWITCH_TIMED: {label: 'S', props: {closed: 0, t1: 0.001, t2: -1}},
     TRANSFORMER: {label: 'T', props: {l1: 0.1, ratio: 1, k: 0.99, ideal: 0}},
     OPAMP: {label: 'U', props: Object.assign({}, OPAMP_DEFAULTS.OPAMP)},
+    REGULATOR: {label: 'IC', props: Object.assign({model: '7805'}, REGULATOR_DEFAULTS.REGULATOR)},
     THREE_PHASE_SOURCE: {label: 'G3', props: Object.assign({}, THREE_DEFAULTS.THREE_PHASE_SOURCE)},
     THREE_PHASE_LOAD: {label: 'Z3', props: Object.assign({}, THREE_DEFAULTS.THREE_PHASE_LOAD)},
     DIODE: {label: 'D', props: Object.assign({model: '1N4148'}, SEMI_DEFAULTS.DIODE)},
@@ -162,6 +164,16 @@ SEMI_TYPES.forEach((type) => {
         key, str: SEMI_FIELD_STRINGS[key], min: SEMI_RANGES[type][key][0], max: SEMI_RANGES[type][key][1], step: 'any',
     }));
 });
+
+const REGULATOR_FIELD_STRINGS = {vout: 'prop_vout', vdrop: 'prop_vdrop', iq: 'prop_iq', ilim: 'prop_ilim'};
+FIELDS.REGULATOR = Object.keys(REGULATOR_RANGES.REGULATOR).map((key) => ({
+    key, str: REGULATOR_FIELD_STRINGS[key], min: REGULATOR_RANGES.REGULATOR[key][0], max: REGULATOR_RANGES.REGULATOR[key][1],
+    step: 'any',
+}));
+
+// Parts with ready models: the model list and the properties a custom model starts from.
+const MODELS = Object.assign({}, SEMI_MODELS, REGULATOR_MODELS);
+const MODEL_DEFAULTS = Object.assign({}, SEMI_DEFAULTS, REGULATOR_DEFAULTS);
 
 /**
  * Format a power for the results table.
@@ -736,7 +748,7 @@ export class Workspace {
             if (Number.isFinite(v) && v >= min && v <= max) {
                 node.props = node.props || {};
                 node.props[key] = v;
-                if (SEMI_TYPES.includes(node.type)) {
+                if (MODELS[node.type]) {
                     delete node.props.model;
                 }
             }
@@ -780,9 +792,9 @@ export class Workspace {
                 node.label = value;
             }),
             'prop': () => numeric(Number(field.min), Number(field.max), field.dataset.key)(),
-            'model': () => node && SEMI_MODELS[node.type] && this.setProp(node, () => {
-                const preset = SEMI_MODELS[node.type][value];
-                node.props = Object.assign({}, SEMI_DEFAULTS[node.type], node.props || {});
+            'model': () => node && MODELS[node.type] && this.setProp(node, () => {
+                const preset = MODELS[node.type][value];
+                node.props = Object.assign({}, MODEL_DEFAULTS[node.type], node.props || {});
                 if (preset) {
                     Object.assign(node.props, preset, {model: value});
                 } else {
@@ -946,8 +958,8 @@ export class Workspace {
                 key: f.key, label: t(f.str), min: f.min, max: f.max, step: f.step, value: p[f.key],
             })),
             hasModels: SEMI_TYPES.includes(node.type) && !(node.hidden && !this.lockable),
-            models: SEMI_TYPES.includes(node.type) ? [{value: '', label: t('model_custom'), selected: !node.props?.model}].concat(
-                Object.keys(SEMI_MODELS[node.type]).map((m) => ({value: m, label: m, selected: node.props?.model === m}))) : [],
+            models: MODELS[node.type] ? [{value: '', label: t('model_custom'), selected: !node.props?.model}].concat(
+                Object.keys(MODELS[node.type]).map((m) => ({value: m, label: m, selected: node.props?.model === m}))) : [],
             hasPos: node.type === 'SWITCH_SPDT',
             posOptions: [
                 {value: 0, label: t('spdt_a'), selected: p.pos === 0},
@@ -974,7 +986,7 @@ export class Workspace {
         const kinds = [];
         if (FAULT_PINS[node.type]) {
             kinds.push('open');
-            if (!['VOLTAGE_SOURCE', 'WAVE_SOURCE', 'THREE_PHASE_SOURCE'].includes(node.type)) {
+            if (!['VOLTAGE_SOURCE', 'WAVE_SOURCE', 'THREE_PHASE_SOURCE', 'REGULATOR'].includes(node.type)) {
                 kinds.push('short');
             }
         }
@@ -1231,6 +1243,10 @@ export class Workspace {
         const info = this.result.semis ? this.result.semis[n.id] : null;
         if (op) {
             return {state: t('opamp_' + op.state), warn: false};
+        }
+        const reg = this.result.regulators ? this.result.regulators[n.id] : null;
+        if (reg) {
+            return {state: t('regulator_' + reg.state), warn: reg.state === 'limit'};
         }
         if (info) {
             const note = info.overload ? ' (' + t('semi_overload') + ')' : '';

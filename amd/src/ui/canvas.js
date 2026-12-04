@@ -26,7 +26,7 @@ import {sizeOf, pinPositions, GRID} from './geometry';
 import {routeDc, pinDirection, dcNets} from './dcroute';
 import {TYPES, propsOf} from '../engine/dc';
 import {SEMI_TYPES} from '../engine/semi';
-import {drawSemiSymbol, drawReactiveSymbol, drawOpampSymbol, formatSI} from './symbols';
+import {drawSemiSymbol, drawReactiveSymbol, drawOpampSymbol, drawRegulatorSymbol, formatSI} from './symbols';
 import {t} from './strings';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -449,6 +449,7 @@ export class Canvas {
             WATTMETER: 'drawWattmeter',
             TRANSFORMER: 'drawTransformer',
             OPAMP: 'drawOpamp',
+            REGULATOR: 'drawRegulator',
             THREE_PHASE_SOURCE: 'drawThreeSource',
             THREE_PHASE_LOAD: 'drawThreeLoad',
         };
@@ -537,6 +538,26 @@ export class Canvas {
         this.text(g, 40, h + 12, formatVolts(info.vout), 'electrolab-dc-readout');
         if (info.state !== 'linear') {
             this.text(g, 40, h + 25, t('opamp_' + info.state), 'electrolab-dc-readout');
+        }
+    }
+
+    /**
+     * Draw a voltage regulator with its type, output voltage and, when it does not regulate, its state.
+     *
+     * @param {object} c drawing context with g, node, w, h, res, p and stroke
+     */
+    drawRegulator(c) {
+        const {g, node, h, res, p} = c;
+        const info = res && res.regulators ? res.regulators[node.id] : null;
+        drawRegulatorSymbol(g, !!(info && info.state === 'limit'));
+        this.text(g, 40, 28, (p.vout < 0 ? '79' : '78') + String(Math.round(Math.abs(p.vout))).padStart(2, '0'),
+            'electrolab-dc-readout');
+        if (!info) {
+            return;
+        }
+        this.text(g, 62, h + 12, formatVolts(info.vout), 'electrolab-dc-readout');
+        if (info.state !== 'regulating') {
+            this.text(g, 62, h + 25, t('regulator_' + info.state), 'electrolab-dc-readout');
         }
     }
 

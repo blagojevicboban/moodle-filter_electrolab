@@ -24,6 +24,7 @@
 
 import {validateCircuit, prepare, propsOf, biasPoint, expandCircuit} from './dc';
 import {opampGain, opampPole} from './opamp';
+import {REG_ON, REG_DROPOUT} from './regulator';
 
 export const MAX_POINTS = 2000;
 export const F_MIN = 0.001;
@@ -35,13 +36,13 @@ const ONE_OVER_SQRT2 = Math.SQRT1_2;
 // Parts that cannot be linearised (the LED model is piecewise linear and has no small-signal form).
 const NONLINEAR = ['LED'];
 // Parts that need the DC operating point before the small-signal analysis.
-const BIASED = ['DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS', 'OPAMP'];
+const BIASED = ['DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS', 'OPAMP', 'REGULATOR'];
 // Line pairs of the line voltages of a three-phase part.
 const SIDES_AB = [['a', 'b'], ['b', 'c'], ['c', 'a']];
 // Parts that carry a branch current row, with the pins of their first current.
 const BRANCH_PINS = {
     VOLTAGE_SOURCE: ['p', 'n'], WAVE_SOURCE: ['p', 'n'], AMMETER: ['p', 'n'], WATTMETER: ['ip', 'in'],
-    INDUCTOR: ['a', 'b'], TRANSFORMER: ['p1', 'p2'], OPAMP: ['out', null],
+    INDUCTOR: ['a', 'b'], TRANSFORMER: ['p1', 'p2'], OPAMP: ['out', null], REGULATOR: ['in', 'out'],
 };
 
 /**
@@ -381,6 +382,20 @@ function solveAt(circuit, setup, freq, bias) {
             });
             return;
         }
+        if (node.type === 'REGULATOR') {
+            // Small signal: regulating holds out against gnd, dropout holds out against in, otherwise no signal current.
+            const [vin, vgnd, vout] = ['in', 'gnd', 'out'].map((pin) => net(node, pin));
+            coupleNets(vin, vout, row);
+            const state = bias && bias.regs ? bias.regs.get(node.id) : REG_ON;
+            if (state === REG_ON) {
+                voltageRow(row, vout, vgnd, 1);
+            } else if (state === REG_DROPOUT) {
+                voltageRow(row, vout, vin, 1);
+            } else {
+                are[row][row] = 1;
+            }
+            return;
+        }
         const [pinP, pinN] = BRANCH_PINS[node.type];
         const np = net(node, pinP);
         const nn = net(node, pinN);
@@ -502,6 +517,10 @@ function readAll(circuit, setup, freq, sol) {
                 break;
             case 'WATTMETER':
                 v = vOf('vp', 'vn');
+                i = branch[0];
+                break;
+            case 'REGULATOR':
+                v = vOf('out', 'gnd');
                 i = branch[0];
                 break;
             case 'SWITCH':

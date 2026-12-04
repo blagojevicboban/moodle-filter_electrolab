@@ -755,6 +755,34 @@ Object.assign({out: 'v:l:a', phasors: ['v:s:a', 'i:s:a']}, AC_THREE)),
 Object.assign({out: 'v:ra', phasors: ['v:s:a', 'v:s:b', 'v:s:c', 'i:s:n']}, AC_THREE)),
 });
 
+// Power supplies: mains transformer, bridge rectifier and integrated regulator.
+const DIODE_1N4007 = {model: '1N4007', is: 7.02e-9, n: 1.8, temp: 27, maxCurrent: 1};
+const regulator = (id, label, x, y) => part(id, 'REGULATOR', label, x, y, {model: '7805', vout: 5, vdrop: 2, iq: 0.005, ilim: 1.5});
+Object.assign(BUILDERS, {
+'power_supply_full': () => build('power_supply_full', [
+    gen('w1', 'Mains', 20, 180, {shape: 0, amplitude: 325, frequency: 50}),
+    part('t1', 'TRANSFORMER', 'T1', 140, 160, {l1: 5, ratio: 19.17, k: 0.999, ideal: 1}),
+    part('d1', 'DIODE', 'D1', 300, 60, DIODE_1N4007), part('d2', 'DIODE', 'D2', 300, 300, DIODE_1N4007),
+    part('d3', 'DIODE', 'D3', 300, 140, DIODE_1N4007), part('d4', 'DIODE', 'D4', 300, 220, DIODE_1N4007),
+    cap('c1', 'C1', 460, 120, 1e-3), regulator('u1', '7805', 580, 60), res('rl', 'RL', 720, 160, 50),
+    vmeter('vm1', 'Vout', 720, 260), gnd('gnd', 80, 280), gnd('gnd2', 460, 360),
+], ['w1:p>t1:p1', 'w1:n>t1:p2', 'w1:n>gnd:gnd', 't1:s1>d1:a', 't1:s2>d2:a', 'd1:k>c1:a', 'd2:k>c1:a', 'gnd2:gnd>d3:a',
+    'gnd2:gnd>d4:a', 'd3:k>t1:s1', 'd4:k>t1:s2', 'c1:b>gnd2:gnd', 'c1:a>u1:in', 'u1:gnd>gnd2:gnd', 'u1:out>rl:a',
+    'rl:b>gnd2:gnd', 'vm1:p>rl:a', 'vm1:n>rl:b'],
+{tstop: 0.1, dt: 1e-4, method: 'be', ic: 'zero', probes: ['v:t1:s', 'v:c1', 'v:rl']}),
+'regulator_dropout': () => build('regulator_dropout', [
+    vsrc('v1', 'Vin', 40, 140, 12), regulator('u1', '7805', 200, 40), res('rl', 'RL', 360, 140, 100),
+    vmeter('vm1', 'Vout', 480, 140), ammeter('am1', 'Iin', 100, 40), gnd('gnd', 220, 240),
+], ['v1:p>am1:p', 'am1:n>u1:in', 'u1:out>rl:a', 'rl:b>gnd:gnd', 'u1:gnd>gnd:gnd', 'v1:n>gnd:gnd', 'vm1:p>rl:a',
+    'vm1:n>rl:b']),
+'zener_vs_ic_regulator': () => build('zener_vs_ic_regulator', [
+    vsrc('v1', 'Vin', 40, 200, 12), res('rs', 'RS', 200, 40, 220),
+    part('z1', 'ZENER', 'DZ', 300, 140, ZENER_5V1), res('rl1', 'RL1', 420, 140, 220), vmeter('vm1', 'VZ', 520, 60),
+    regulator('u1', '7805', 200, 280), res('rl2', 'RL2', 420, 360, 220), vmeter('vm2', 'VIC', 520, 280), gnd('gnd', 280, 440),
+], ['v1:p>rs:a', 'rs:b>z1:k', 'z1:a>gnd:gnd', 'rs:b>rl1:a', 'rl1:b>gnd:gnd', 'vm1:p>rl1:a', 'vm1:n>rl1:b', 'v1:p>u1:in',
+    'u1:gnd>gnd:gnd', 'u1:out>rl2:a', 'rl2:b>gnd:gnd', 'vm2:p>rl2:a', 'vm2:n>rl2:b', 'v1:n>gnd:gnd']),
+});
+
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
 export const PRESETS = [
     {id: 'ohms_law', group: 'dc'},
@@ -780,6 +808,8 @@ export const PRESETS = [
     {id: 'fault_bjt_base_open', group: 'fault'},
     {id: 'diode_forward', group: 'semi'},
     {id: 'zener_regulator', group: 'semi'},
+    {id: 'regulator_dropout', group: 'semi'},
+    {id: 'zener_vs_ic_regulator', group: 'semi'},
     {id: 'npn_switch', group: 'semi'},
     {id: 'bjt_fixed_bias', group: 'semi'},
     {id: 'bjt_divider_bias', group: 'semi'},
@@ -796,6 +826,7 @@ export const PRESETS = [
     {id: 'rc_lowpass', group: 'tran'},
     {id: 'half_wave_rectifier', group: 'tran'},
     {id: 'bridge_rectifier', group: 'tran'},
+    {id: 'power_supply_full', group: 'tran'},
     {id: 'flyback_diode', group: 'tran'},
     {id: 'transistor_relay', group: 'tran'},
     {id: 'ac_rc_lowpass', group: 'ac'},
@@ -847,7 +878,8 @@ export const CURRICULUM = [
     {group: 'curriculum_electronics', presets: [
         'diode_forward', 'zener_regulator', 'bjt_fixed_bias', 'mosfet_switch', 'led_switch', 'bjt_divider_bias',
         'ce_amplifier', 'cs_amplifier', 'opamp_noninverting', 'opamp_inverting', 'opamp_summing', 'opamp_difference',
-        'half_wave_rectifier', 'bridge_rectifier', 'cmos_inverter', 'cmos_nand', 'cmos_nor', 'darlington',
+        'half_wave_rectifier', 'bridge_rectifier',
+        'power_supply_full', 'regulator_dropout', 'zener_vs_ic_regulator', 'cmos_inverter', 'cmos_nand', 'cmos_nor', 'darlington',
         'two_stage_ce', 'negative_feedback', 'class_b_pushpull', 'class_ab_pushpull', 'opamp_power_booster',
     ]},
     {group: 'curriculum_fee1', presets: [

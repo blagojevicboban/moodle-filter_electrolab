@@ -52,6 +52,7 @@ const SIZES = {
     SWITCH_TIMED: {w: 80, h: 40},
     TRANSFORMER: {w: 80, h: 80},
     OPAMP: {w: 80, h: 80},
+    REGULATOR: {w: 80, h: 60},
     THREE_PHASE_SOURCE: {w: 80, h: 80},
     THREE_PHASE_LOAD: {w: 80, h: 80},
     GROUND: {w: 40, h: 40},
@@ -69,6 +70,7 @@ const PIN_POSITIONS = {
     THREE_PHASE_LOAD: {a: {x: 0, y: 20}, b: {x: 0, y: 40}, c: {x: 0, y: 60}, n: {x: 40, y: 80}},
     // Inverting input on top, non-inverting input below, output at the tip.
     OPAMP: {inn: {x: 0, y: 20}, inp: {x: 0, y: 60}, out: {x: 80, y: 40}},
+    REGULATOR: {'in': {x: 0, y: 20}, out: {x: 80, y: 20}, gnd: {x: 40, y: 60}},
     NPN: {b: {x: 0, y: 40}, c: {x: 40, y: 0}, e: {x: 40, y: 80}},
     PNP: {b: {x: 0, y: 40}, c: {x: 40, y: 0}, e: {x: 40, y: 80}},
     NMOS: {g: {x: 0, y: 40}, d: {x: 40, y: 0}, s: {x: 40, y: 80}},

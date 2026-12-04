@@ -30,6 +30,10 @@ import {
     opampRailsOk,
 } from './opamp';
 import {
+    REGULATOR_TYPES, REGULATOR_PINS, REGULATOR_DEFAULTS, REGULATOR_RANGES, REG_OFF, REG_ON, REG_DROPOUT, REG_LIMIT, REG_NAMES,
+    regulatorOk, regulatorSign, regulatorNextState,
+} from './regulator';
+import {
     THREE_TYPES, THREE_PINS, THREE_DEFAULTS, THREE_RANGES, THREE_SWITCHES, expandThree,
 } from './three';
 import {applyFaults, faultValid} from './faults';
@@ -55,7 +59,8 @@ const FORWARD_CURRENT = 1e-5;
 export const TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'GROUND', 'RESISTOR', 'POTENTIOMETER', 'SWITCH', 'SWITCH_SPDT', 'LAMP',
     'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', 'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE',
-    'SWITCH_TIMED', 'TRANSFORMER', ...OPAMP_TYPES, ...SEMI_TYPES, ...THREE_TYPES,
+    'SWITCH_TIMED', 'TRANSFORMER', ...OPAMP_TYPES, ...REGULATOR_TYPES, ...SEMI_TYPES,
+    ...THREE_TYPES,
 ];
 
 // Parts that carry a measured or source current through a branch row of the MNA matrix.
@@ -66,6 +71,7 @@ const BRANCH_PINS = {
     WAVE_SOURCE: ['p', 'n'],
     INDUCTOR: ['a', 'b'],
     OPAMP: ['out', null],
+    REGULATOR: ['in', 'out'],
 };
 
 // Parts whose power is the product of their voltage and current readings.
@@ -95,6 +101,7 @@ const PINS = {
     SWITCH_TIMED: ['a', 'b'],
     TRANSFORMER: ['p1', 'p2', 's1', 's2'],
     ...OPAMP_PINS,
+    ...REGULATOR_PINS,
     ...SEMI_PINS,
     ...THREE_PINS,
 };
@@ -125,6 +132,7 @@ const DEFAULT_PROPS = {
     SWITCH_TIMED: {closed: 0, t1: 0.001, t2: -1},
     TRANSFORMER: {l1: 0.1, ratio: 1, k: 0.99, ideal: 0},
     ...OPAMP_DEFAULTS,
+    ...REGULATOR_DEFAULTS,
     ...SEMI_DEFAULTS,
     ...THREE_DEFAULTS,
 };
@@ -146,6 +154,7 @@ const RANGES = {
     SWITCH_TIMED: {t1: [-1, 1e6], t2: [-1, 1e6]},
     TRANSFORMER: {l1: [1e-9, 100], ratio: [0.01, 100], k: [0.01, 0.9999]},
     ...OPAMP_RANGES,
+    ...REGULATOR_RANGES,
     ...SEMI_RANGES,
     ...THREE_RANGES,
 };
@@ -202,7 +211,7 @@ function checkProps(node) {
         return 'bad_prop';
     }
     const flags = (THREE_SWITCHES[node.type] || OPAMP_SWITCHES[node.type] || []).concat(sw ? [sw] : []);
-    if (node.type === 'OPAMP' && !opampRailsOk(p)) {
+    if ((node.type === 'OPAMP' && !opampRailsOk(p)) || (node.type === 'REGULATOR' && !regulatorOk(p))) {
         return 'bad_prop';
     }
     return flags.some((key) => p[key] !== 0 && p[key] !== 1) ? 'bad_prop' : null;
@@ -582,6 +591,123 @@ function stampInductor(ctx, node, net) {
     stampCurrent(ctx.b, net('a'), net('b'), -(st.i + (trap ? g * st.v : 0)));
 }
 
+const G_SECONDARY = 1e-8;
+
+/**
+ * Companion model of the coupled coils of a transformer in a transient step: i = ieq + g v for the two windings.
+ *
+ * @param {object} tran transient context {dt, trap, tr}
+ * @param {object} node TRANSFORMER node
+ * @returns {{g11: number, g12: number, g22: number, i1: number, i2: number}}
+ */
+function coupled(tran, node) {
+    const p = propsOf(node);
+    const l2 = p.l1 / (p.ratio * p.ratio);
+    const m = p.k * Math.sqrt(p.l1 * l2);
+    const h = (tran.trap ? tran.dt / 2 : tran.dt) / (p.l1 * l2 - m * m);
+    const g11 = h * l2;
+    const g12 = -h * m;
+    const g22 = h * p.l1;
+    const st = tran.tr.get(node.id);
+    const t = tran.trap ? 1 : 0;
+    return {g11, g12, g22, i1: st.i1 + t * (g11 * st.v1 + g12 * st.v2), i2: st.i2 + t * (g12 * st.v1 + g22 * st.v2)};
+}
+
+/**
+ * Stamp a transformer: plain wire in DC, coupled coils in a transient step (the ideal model is a branch row, see
+ * stampIdealTransformer).
+ *
+ * @param {object} ctx solver context
+ * @param {object} node TRANSFORMER node
+ * @param {Function} net pin name to net index
+ */
+function stampTransformer(ctx, node, net) {
+    if (!ctx.tran) {
+        stampConductance(ctx.a, net('p1'), net('p2'), 1 / R_SWITCH_CLOSED);
+        stampConductance(ctx.a, net('s1'), net('s2'), 1 / R_SWITCH_CLOSED);
+        return;
+    }
+    if (propsOf(node).ideal === 1) {
+        return;
+    }
+    const c = coupled(ctx.tran, node);
+    const windings = [['p1', 'p2'], ['s1', 's2']];
+    stampConductance(ctx.a, net('p1'), net('p2'), c.g11);
+    stampConductance(ctx.a, net('s1'), net('s2'), c.g22);
+    // An isolated secondary has no defined potential while the parts behind it block: a weak path to ground fixes it.
+    ['s1', 's2'].forEach((pin) => stampConductance(ctx.a, net(pin), 0, G_SECONDARY));
+    // The mutual terms: the current of one winding that the voltage of the other one drives.
+    windings.forEach(([from, to], k) => {
+        const [cp, cn] = windings[1 - k];
+        [[net(from), 1], [net(to), -1]].forEach(([row, rs]) => {
+            [[net(cp), 1], [net(cn), -1]].forEach(([col, cs]) => {
+                if (row > 0 && col > 0) {
+                    ctx.a[row - 1][col - 1] += rs * cs * c.g12;
+                }
+            });
+        });
+    });
+    stampCurrent(ctx.b, net('p1'), net('p2'), -c.i1);
+    stampCurrent(ctx.b, net('s1'), net('s2'), -c.i2);
+}
+
+/**
+ * Branch row of an ideal transformer in a transient step: V1 = n V2 and the secondary current is -n times the primary one.
+ *
+ * @param {object} ctx solver context {a, pinNet}
+ * @param {object} node TRANSFORMER node
+ * @param {number} row index of its branch row (the primary current)
+ */
+function stampIdealTransformer(ctx, node, row) {
+    const n = propsOf(node).ratio;
+    [['p1', 1], ['p2', -1], ['s1', -n], ['s2', n]].forEach(([pin, k]) => {
+        const net = ctx.pinNet.get(node.id + ':' + pin);
+        if (net > 0) {
+            ctx.a[net - 1][row] += k;
+            ctx.a[row][net - 1] += k;
+        }
+    });
+}
+
+/**
+ * Stamp the output branch of a regulator (from `in` to `out`) and its quiescent current from `in` to `gnd`.
+ *
+ * @param {object} ctx solver context {a, b, pinNet}
+ * @param {object} node REGULATOR node
+ * @param {number} row index of its branch row (the output current)
+ * @param {number} state regulator state
+ * @param {boolean} zeroed true when all sources are zeroed (ohmmeter probe): the regulator is then open
+ */
+function stampRegulator(ctx, node, row, state, zeroed) {
+    const {a, b, pinNet} = ctx;
+    const p = propsOf(node);
+    const s = regulatorSign(p);
+    const [vin, vgnd, vout] = ['in', 'gnd', 'out'].map((pin) => pinNet.get(node.id + ':' + pin));
+    const add = (r, c, k) => {
+        if (r >= 0 && c >= 0) {
+            a[r][c] += k;
+        }
+    };
+    add(vin - 1, row, 1);
+    add(vout - 1, row, -1);
+    const use = zeroed ? REG_OFF : state;
+    if (use === REG_ON) {
+        add(row, vout - 1, 1);
+        add(row, vgnd - 1, -1);
+        b[row] = p.vout;
+    } else if (use === REG_DROPOUT) {
+        add(row, vout - 1, 1);
+        add(row, vin - 1, -1);
+        b[row] = -s * p.vdrop;
+    } else {
+        a[row][row] = 1;
+        b[row] = use === REG_LIMIT ? s * p.ilim : 0;
+    }
+    if (use !== REG_OFF) {
+        stampCurrent(b, vgnd, vin, s * p.iq);
+    }
+}
+
 /**
  * Stamp the conductances and sources of every non-branch part.
  *
@@ -615,9 +741,7 @@ function stampNode(ctx, node) {
             stampInductor(ctx, node, net);
             break;
         case 'TRANSFORMER':
-            // Without AC the windings are plain wire (AC analysis is in engine/ac.js).
-            stampConductance(a, net('p1'), net('p2'), gClosed);
-            stampConductance(a, net('s1'), net('s2'), gClosed);
+            stampTransformer(ctx, node, net);
             break;
         case 'SWITCH_SPDT':
             stampConductance(a, net('c'), net(p.pos === 0 ? 'a' : 'b'), gClosed);
@@ -662,10 +786,11 @@ function stampNode(ctx, node) {
  * @param {Map<string, number>|null} ops state of each op-amp: 0 linear, 1 saturated high, -1 saturated low
  * @param {number} unit when not negative: solve for a unit right-hand side in this row only (response of the circuit to a
  *     small voltage added to that op-amp's controlled source), used to test the stability of a linear op-amp
+ * @param {Map<string, number>|null} regs state of each voltage regulator
  * @returns {number[]|null} solution vector [V1..VN, Ib0..IbM-1] or null
  */
 function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = null, nl = null, shunt = 0,
-        tran = null, ops = null, unit = -1) {
+        tran = null, ops = null, unit = -1, regs = null) {
     const size = netCount + branches.length;
     const a = Array.from({length: size}, () => new Array(size).fill(0));
     const b = new Array(size).fill(0);
@@ -680,6 +805,14 @@ function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = nul
         const row = netCount + idx;
         if (node.type === 'OPAMP') {
             stampOpamp(ctx, node, row, ops ? ops.get(node.id) : 0, probe !== null);
+            return;
+        }
+        if (node.type === 'REGULATOR') {
+            stampRegulator(ctx, node, row, regs ? regs.get(node.id) : REG_ON, probe !== null);
+            return;
+        }
+        if (node.type === 'TRANSFORMER') {
+            stampIdealTransformer(ctx, node, row);
             return;
         }
         const [pinP, pinN] = BRANCH_PINS[node.type];
@@ -927,6 +1060,10 @@ function readPart(ctx, node) {
             return {v: round6(netVoltage(sol, pinNet.get(node.id + ':out'))), i: round6(-sol[branchIdx.get(node.id)])};
         case 'WATTMETER':
             return {v: round6(vOf('vp', 'vn')), i: round6(sol[branchIdx.get(node.id)])};
+        case 'REGULATOR':
+            return readRegulator(ctx, node);
+        case 'TRANSFORMER':
+            return readTransformer(ctx, node);
         case 'CURRENT_SOURCE':
             return {v: round6(vOf('p', 'n')), i: round6(p.current)};
         case 'RESISTOR':
@@ -963,6 +1100,56 @@ function readOpamp(ctx, node) {
 }
 
 /**
+ * Readings of a regulator: output voltage and current, and the power it dissipates.
+ *
+ * @param {object} ctx {pinNet, sol, branchIdx, regs}
+ * @param {object} node REGULATOR node
+ * @returns {{v: number, i: number, power: number, regulator: object}}
+ */
+function readRegulator(ctx, node) {
+    const v = (pin) => netVoltage(ctx.sol, ctx.pinNet.get(node.id + ':' + pin));
+    const p = propsOf(node);
+    const state = ctx.regs.get(node.id);
+    const io = ctx.sol[ctx.branchIdx.get(node.id)];
+    const vin = v('in') - v('gnd');
+    const vout = v('out') - v('gnd');
+    const iq = state === REG_OFF ? 0 : regulatorSign(p) * p.iq;
+    return {
+        v: round6(vout),
+        i: round6(io),
+        power: round6((v('in') - v('out')) * io + vin * iq),
+        regulator: {state: REG_NAMES[state], vin: round6(vin), vout: round6(vout), iout: round6(io)},
+    };
+}
+
+/**
+ * Winding readings of a transformer in a transient step; DC reports none (the windings are wire).
+ *
+ * @param {object} ctx {pinNet, sol, branchIdx, tran}
+ * @param {object} node TRANSFORMER node
+ * @returns {{v: number, i: number, secondary: object}|null}
+ */
+function readTransformer(ctx, node) {
+    if (!ctx.tran) {
+        return null;
+    }
+    const v = (pin) => netVoltage(ctx.sol, ctx.pinNet.get(node.id + ':' + pin));
+    const v1 = v('p1') - v('p2');
+    const v2 = v('s1') - v('s2');
+    let i1;
+    let i2;
+    if (propsOf(node).ideal === 1) {
+        i1 = ctx.sol[ctx.branchIdx.get(node.id)];
+        i2 = -propsOf(node).ratio * i1;
+    } else {
+        const c = coupled(ctx.tran, node);
+        i1 = c.i1 + c.g11 * v1 + c.g12 * v2;
+        i2 = c.i2 + c.g12 * v1 + c.g22 * v2;
+    }
+    return {v: round6(v1), i: round9(i1), secondary: {v: round6(v2), i: round9(i2)}};
+}
+
+/**
  * Extract component voltages, currents, powers, pin potentials and part states from a converged solution.
  *
  * @param {object} circuit validated DC circuit
@@ -976,7 +1163,7 @@ function collectResults(circuit, ctx) {
     });
     const out = {
         status: 'ok', voltages: {}, currents: {}, powers: {}, pinVoltages, leds: {}, lamps: {}, fuses: {}, resistances: {},
-        semis: {}, opamps: {},
+        semis: {}, opamps: {}, regulators: {},
     };
     for (const node of circuit.nodes) {
         if (node.type === 'OHMMETER') {
@@ -988,6 +1175,15 @@ function collectResults(circuit, ctx) {
         const r = readPart(ctx, node);
         if (!r) {
             continue;
+        }
+        if (r.secondary) {
+            out.voltages[node.id + ':s'] = r.secondary.v;
+            out.currents[node.id + ':s'] = r.secondary.i;
+            out.powers[node.id + ':s'] = round6(r.secondary.v * r.secondary.i);
+            out.powers[node.id] = round6(r.v * r.i);
+        }
+        if (r.regulator) {
+            out.regulators[node.id] = r.regulator;
         }
         const p = propsOf(node);
         out.voltages[node.id] = r.v;
@@ -1033,7 +1229,7 @@ function opampStable(circuit, setup, states, node) {
         return true;
     }
     const sol = solveStep(circuit, setup.pinNet, setup.netCount, setup.branches, states.leds, states.fuses, null,
-        states.nl.size ? states.nl : null, 0, states.tran || null, states.ops, setup.branchIdx.get(node.id));
+        states.nl.size ? states.nl : null, 0, states.tran || null, states.ops, setup.branchIdx.get(node.id), states.regs);
     return !sol || sol[out - 1] > 0;
 }
 
@@ -1081,6 +1277,14 @@ function updateStates(circuit, setup, sol, states) {
             }
             if (next !== ops.get(node.id)) {
                 ops.set(node.id, next);
+                changed = true;
+            }
+        } else if (node.type === 'REGULATOR') {
+            const s = regulatorSign(p);
+            const next = regulatorNextState(p, states.regs.get(node.id), s * vOf('in', 'gnd'), s * vOf('out', 'gnd'),
+                s * sol[setup.branchIdx.get(node.id)]);
+            if (next !== states.regs.get(node.id)) {
+                states.regs.set(node.id, next);
                 changed = true;
             }
         } else if (node.type === 'FUSE' && !fuses.get(node.id)) {
@@ -1176,7 +1380,8 @@ function newtonSolve(circuit, base, states, shunt) {
     const vntol = states.tran && states.tran.init ? VNTOL_INIT : VNTOL;
     let problem = '';
     for (let iter = 0; iter < MAX_NEWTON; iter++) {
-        const sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, nl, shunt, states.tran || null, ops);
+        const sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, nl, shunt, states.tran || null, ops, -1,
+            states.regs);
         if (!sol) {
             return {sol: null, noConv: false, problem: ''};
         }
@@ -1242,7 +1447,8 @@ export function prepare(circuit, transient = false) {
     if (!hasGround) {
         return null;
     }
-    const branches = circuit.nodes.filter((n) => BRANCH_PINS[n.type] && !(transient && n.type === 'INDUCTOR'));
+    const branches = circuit.nodes.filter((n) => (BRANCH_PINS[n.type] && !(transient && n.type === 'INDUCTOR')) ||
+        (transient && n.type === 'TRANSFORMER' && propsOf(n).ideal === 1));
     const branchIdx = new Map(branches.map((n, i) => [n.id, netCount + i]));
     return {pinNet, netCount, branches, branchIdx};
 }
@@ -1259,7 +1465,8 @@ export function newStates(circuit) {
     const nl = new Map(circuit.nodes.filter((n) => SEMI_TYPES.includes(n.type)).map((n) => [n.id, n.type === 'NPN' ||
         n.type === 'PNP' || n.type === 'NMOS' || n.type === 'PMOS' ? [0, 0] : [0]]));
     const ops = new Map(circuit.nodes.filter((n) => n.type === 'OPAMP').map((n) => [n.id, 0]));
-    return {leds, fuses, nl, ops};
+    const regs = new Map(circuit.nodes.filter((n) => n.type === 'REGULATOR').map((n) => [n.id, REG_ON]));
+    return {leds, fuses, nl, ops, regs};
 }
 
 /**
@@ -1272,8 +1479,8 @@ export function newStates(circuit) {
  */
 export function settle(circuit, setup, states) {
     const {pinNet, netCount, branches} = setup;
-    const {leds, fuses, nl, ops} = states;
-    const maxIter = Math.max(20, 2 * (leds.size + fuses.size + ops.size) + 4);
+    const {leds, fuses, nl, ops, regs} = states;
+    const maxIter = Math.max(20, 2 * (leds.size + fuses.size + ops.size + regs.size) + 4);
     let sol = null;
     for (let iter = 0; iter < maxIter; iter++) {
         if (nl.size) {
@@ -1283,7 +1490,7 @@ export function settle(circuit, setup, states) {
             }
             sol = r.sol;
         } else {
-            sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, null, 0, states.tran || null, ops);
+            sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, null, 0, states.tran || null, ops, -1, regs);
         }
         if (!sol) {
             return {status: 'short_circuit', sol: null, problem: ''};
@@ -1310,6 +1517,7 @@ export function settle(circuit, setup, states) {
 export function collect(circuit, setup, states, sol) {
     return collectResults(circuit, {
         pinNet: setup.pinNet, sol, branchIdx: setup.branchIdx, leds: states.leds, fuses: states.fuses, ops: states.ops,
+        regs: states.regs,
         netCount: setup.netCount, branches: setup.branches, tran: states.tran || null,
     });
 }
@@ -1376,7 +1584,7 @@ export function biasPoint(circuit) {
         }
     }
     const saturated = quiet.nodes.filter((n) => n.type === 'OPAMP' && states.ops.get(n.id) !== 0).map((n) => n.id);
-    return {status: 'ok', small, saturated};
+    return {status: 'ok', small, saturated, regs: states.regs};
 }
 
 /**
@@ -1399,7 +1607,7 @@ export function solveCircuit(input) {
     const circuit = expandCircuit(input);
     const empty = (status) => ({
         status, voltages: {}, currents: {}, powers: {}, pinVoltages: {}, leds: {}, lamps: {}, fuses: {}, resistances: {},
-        semis: {}, opamps: {}, problem: '',
+        semis: {}, opamps: {}, regulators: {}, problem: '',
     });
     const setup = prepare(circuit);
     if (!setup) {
@@ -1445,6 +1653,9 @@ export function runCase(testCase) {
     }
     if (Object.keys(res.opamps).length) {
         out.opamps = res.opamps;
+    }
+    if (Object.keys(res.regulators).length) {
+        out.regulators = res.regulators;
     }
     return out;
 }
