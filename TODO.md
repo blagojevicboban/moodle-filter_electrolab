@@ -23,21 +23,3 @@ Kulonov zakon, električno polje (linije sila, vektor polja), magnetno polje pro
 elektrodinamička sila, histerezis, DC motor i generator, obrtno magnetno polje: to nisu kola nego polja. Ako se rade, to je
 poseban modul (npr. panel `FIELD` sa tačkastim naelektrisanjima i provodnicima) ili zaseban plugin; prvo pitati
 maintainera da li je to u opsegu ElectroLab-a.
-
----
-
-## 8. Editor šeme: rotacija, spojnice, rutiranje i multiline veze (deljeno sa LogicLab-om)
-
-Predlog (2026-12-04) za unapređenje crtanja i preglednosti šema u oba plugina (`filter_electrolab` i `filter_logiclab`),
-bez teških eksternih zavisnosti (čist JS/SVG, 100 % kompatibilno sa Moodle AMD i postojećim presetima / `qtype` ocenjivanjem).
-
-### E3: Multiline / ručni prelomi žica (`waypoints`, M)
-
-- **Hibridni model**: auto-ruter ostaje podrazumevan (brzo prevlačenje od pina do pina), a korisnik opciono može ručno
-  da prilagodi trasu:
-  1. **Povlačenje segmenta postojeće žice**: selektovana žica dobija ručice na segmentima; povlačenje snima
-     `wire.waypoints: [{x, y}, ...]`.
-  2. **Klik-po-klik crtanje (polyline)**: klik na pin pa klikovi na mrežu za ortogonalne prelome do ciljnog pina (`Esc`
-     prekida).
-  3. **Reset na auto**: dupli klik na žicu (ili dugme „Automatska trasa“) briše `waypoints` i vraća auto-ruter.
-- **Kompatibilnost**: opciono polje `wire.waypoints` u JSON-u; postojeći preseti i ocenjivanje bez izmena.

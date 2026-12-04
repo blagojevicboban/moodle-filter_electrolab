@@ -73,7 +73,7 @@ export function standaloneSvg(svg) {
     inlineStyles(svg, copy);
     const view = copy.querySelector('.electrolab-view');
     view.removeAttribute('transform');
-    copy.querySelectorAll('.electrolab-pin-hit').forEach((n) => n.remove());
+    copy.querySelectorAll('.electrolab-pin-hit, .electrolab-wire-handle').forEach((n) => n.remove());
     const width = Math.ceil(box.width + 2 * PAD);
     const height = Math.ceil(box.height + 2 * PAD);
     copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');

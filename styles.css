@@ -57,6 +57,7 @@
 }
 
 .electrolab-canvas {
+    position: relative;
     flex: 1 1 22rem;
     min-width: 0;
     min-height: 22rem;
@@ -246,6 +247,34 @@
     stroke: transparent;
     stroke-width: 12;
     cursor: pointer;
+}
+
+.electrolab-svg .electrolab-wire-handle {
+    fill: #fff;
+    stroke: var(--el-select);
+    stroke-width: 2;
+}
+
+.electrolab-svg .electrolab-wire-handle.horizontal {
+    cursor: ns-resize;
+}
+
+.electrolab-svg .electrolab-wire-handle.vertical {
+    cursor: ew-resize;
+}
+
+.electrolab-pen-hint {
+    position: absolute;
+    top: 0.25rem;
+    left: 0.25rem;
+    right: 0.25rem;
+    margin: 0;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--el-select);
+    border-radius: 4px;
+    background: var(--body-bg, #fff);
+    font-size: 0.875rem;
+    pointer-events: none;
 }
 
 .electrolab-svg .electrolab-temp-wire {

@@ -627,6 +627,8 @@ export const STR = {
     wave_square: 'Square',
     wave_triangle: 'Triangle',
     wire_aria: 'Wire from {$a->from} to {$a->to}, value {$a->value}',
+    wire_autoroute: 'Automatic route',
+    wire_pen_hint: 'Click the grid to add corners, then click a pin or a wire to finish. Escape cancels.',
     wire_selected: 'Wire from {$a->from} to {$a->to}',
 };
 /* eslint-enable camelcase, max-len */
