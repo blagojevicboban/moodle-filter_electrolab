@@ -31,7 +31,7 @@ const EXP_LIMIT = 40;
 const ZENER_N = 2;
 const SQRT2 = Math.sqrt(2);
 
-export const SEMI_TYPES = ['DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS', 'NJFET', 'PJFET'];
+export const SEMI_TYPES = ['DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS', 'NJFET', 'PJFET', 'PHOTODIODE'];
 
 // Transistors described by two junction voltages: pins in the order control, output, common.
 export const TWO_JUNCTION_PINS = {NPN: ['b', 'c', 'e'], PNP: ['b', 'c', 'e'], NJFET: ['g', 'd', 's'], PJFET: ['g', 'd', 's']};
@@ -46,6 +46,7 @@ export const SEMI_PINS = {
     PMOS: ['g', 'd', 's'],
     NJFET: ['g', 'd', 's'],
     PJFET: ['g', 'd', 's'],
+    PHOTODIODE: ['a', 'k'],
 };
 
 export const SEMI_DEFAULTS = {
@@ -58,6 +59,7 @@ export const SEMI_DEFAULTS = {
     PMOS: {vth: 2, k: 0.02, lambda: 0.01},
     NJFET: {idss: 0.003, vp: -2, lambda: 0.01, is: 1e-14},
     PJFET: {idss: 0.003, vp: 2, lambda: 0.01, is: 1e-14},
+    PHOTODIODE: {is: 2e-9, n: 1.5, temp: 27, maxCurrent: 0.1, s: 7e-8, lux: 100},
 };
 
 export const SEMI_RANGES = {
@@ -70,6 +72,7 @@ export const SEMI_RANGES = {
     PMOS: {vth: [0.1, 10], k: [0.00001, 100], lambda: [0, 0.5]},
     NJFET: {idss: [0.00001, 1], vp: [-20, -0.1], lambda: [0, 0.5], is: [1e-18, 1e-6]},
     PJFET: {idss: [0.00001, 1], vp: [0.1, 20], lambda: [0, 0.5], is: [1e-18, 1e-6]},
+    PHOTODIODE: {is: [1e-18, 1e-3], n: [0.5, 3], temp: [-55, 150], maxCurrent: [0.001, 100], s: [1e-12, 0.001], lux: [0, 10000]},
 };
 
 /**
@@ -157,9 +160,10 @@ export function steplim(vnew, vold) {
 }
 
 /**
- * Current and conductance of a diode, Schottky or Zener at junction voltage vd (anode minus cathode).
+ * Current and conductance of a diode, Schottky, Zener or photodiode at junction voltage vd (anode minus cathode). The
+ * light of a photodiode adds a current of s times lux from the cathode to the anode.
  *
- * @param {string} type DIODE, SCHOTTKY or ZENER
+ * @param {string} type DIODE, SCHOTTKY, ZENER or PHOTODIODE
  * @param {object} p properties with defaults applied
  * @param {number} vd junction voltage
  * @returns {{i: number, g: number}}
@@ -175,6 +179,8 @@ export function diodeEval(type, p, vd) {
         const b = expc(-(vd + p.vz) / bvt);
         i -= p.izt * b.e;
         g += p.izt * b.d / bvt;
+    } else if (type === 'PHOTODIODE') {
+        i -= p.s * p.lux;
     }
     return {i, g};
 }
@@ -370,6 +376,7 @@ export function bjtRegion(vbe, vbc) {
 
 // Part-number presets of the inspector; they set the numeric properties of the model (approximate datasheet values).
 export const SEMI_MODELS = {
+    PHOTODIODE: {BPW34: {is: 2e-9, n: 1.5, maxCurrent: 0.1, s: 7e-8}},
     DIODE: {
         '1N4148': {is: 2.52e-9, n: 1.752, maxCurrent: 0.2},
         '1N4007': {is: 7.02e-9, n: 1.8, maxCurrent: 1},

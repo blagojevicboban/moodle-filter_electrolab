@@ -30,6 +30,7 @@ import {
     THY_TYPES, THY_PINS, THY_DEFAULTS, THY_RANGES, newThyristor, thyristorBranches, triggerThyristor, releaseThyristor,
     readThyristorValues,
 } from './thyristor';
+import {OPTO_TYPES, OPTO_PINS, OPTO_DEFAULTS, OPTO_RANGES, expandOpto} from './opto';
 import {
     OPAMP_TYPES, OPAMP_PINS, OPAMP_DEFAULTS, OPAMP_RANGES, OPAMP_SWITCHES, opampGain, opampLagFactor, opampNextState,
     opampRailsOk,
@@ -73,6 +74,7 @@ export const TYPES = [
     'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', 'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE',
     'SWITCH_TIMED', 'TRANSFORMER', ...OPAMP_TYPES, ...REGULATOR_TYPES, ...SEMI_TYPES,
     ...PART_TYPES, ...DEPENDENT_TYPES, ...THREE_TYPES, ...THY_TYPES,
+    ...OPTO_TYPES,
 ];
 
 // Parts that carry a measured or source current through a branch row of the MNA matrix.
@@ -122,6 +124,7 @@ const PINS = {
     ...PART_PINS,
     ...DEPENDENT_PINS,
     ...THY_PINS,
+    ...OPTO_PINS,
 };
 
 /**
@@ -157,6 +160,7 @@ const DEFAULT_PROPS = {
     ...PART_DEFAULTS,
     ...DEPENDENT_DEFAULTS,
     ...THY_DEFAULTS,
+    ...OPTO_DEFAULTS,
 };
 
 // Allowed range [min, max] of every numeric property; switch positions must be 0 or 1.
@@ -182,6 +186,7 @@ const RANGES = {
     ...PART_RANGES,
     ...DEPENDENT_RANGES,
     ...THY_RANGES,
+    ...OPTO_RANGES,
 };
 const SWITCH_PROPS = {
     SWITCH: 'closed', SWITCH_SPDT: 'pos', SWITCH_TIMED: 'closed', TRANSFORMER: 'ideal', AUTOTRANSFORMER: 'ideal', OHMMETER: 'mode',
@@ -561,7 +566,7 @@ function stampSemi(ctx, node, net) {
     const p = propsOf(node);
     const v = ctx.nl.get(node.id);
     const s = polarity(node.type);
-    if (node.type === 'DIODE' || node.type === 'SCHOTTKY' || node.type === 'ZENER') {
+    if (SEMI_PINS[node.type].length === 2) {
         const ev = diodeEval(node.type, p, v[0]);
         stampConductance(a, net('a'), net('k'), ev.g);
         stampCurrent(b, net('a'), net('k'), -(ev.i - ev.g * v[0]));
@@ -1852,7 +1857,7 @@ export function biasPoint(circuit) {
  * @returns {object} circuit the analyses run on
  */
 export function expandCircuit(input) {
-    return expandThree(applyFaults(applyDerived(input, propsOf), propsOf));
+    return expandThree(expandOpto(applyFaults(applyDerived(input, propsOf), propsOf), propsOf));
 }
 
 /**

@@ -988,6 +988,39 @@ Object.assign(BUILDERS, {
 {tstop: 0.06, dt: 2e-5, method: 'be', ic: 'zero', probes: ['v:w1', 'v:l1']}),
 });
 
+// Optoelectronics.
+const photodiode = (id, label, x, y, lux) => part(id, 'PHOTODIODE', label, x, y,
+    {model: 'BPW34', is: 2e-9, n: 1.5, temp: 27, maxCurrent: 0.1, s: 7e-8, lux});
+const colourLed = (id, label, x, y, model, vf) => part(id, 'LED', label, x, y, {model, vf, rOn: 20, maxCurrent: 0.03});
+Object.assign(BUILDERS, {
+'led_colors': () => build('led_colors', [
+    vsrc('v1', 'V1', 40, 160, 12), res('r1', 'R1', 120, 40, 220), colourLed('d1', 'D1', 240, 40, 'red', 1.8),
+    colourLed('d2', 'D2', 340, 40, 'green', 2.1), colourLed('d3', 'D3', 440, 40, 'blue', 3),
+    colourLed('d4', 'D4', 440, 160, 'white', 3.1), gnd('gnd', 60, 300),
+], ['v1:p>r1:a', 'r1:b>d1:a', 'd1:k>d2:a', 'd2:k>d3:a', 'd3:k>d4:a', 'd4:k>gnd:gnd', 'v1:n>gnd:gnd']),
+'ldr_night_light': () => build('ldr_night_light', [
+    vsrc('v1', 'V1', 40, 160, 9), res('r1', 'R1', 160, 60, 22000),
+    part('ld', 'LDR', 'LDR', 160, 220, {model: 'GL5528', r10: 10000, gamma: 0.7, rdark: 1000000, lux: 1}),
+    res('rl', 'RL', 320, 40, 470), part('d1', 'LED', 'D1', 440, 40, {vf: 2, rOn: 20, maxCurrent: 0.03}),
+    npn('q1', 'Q1', 400, 140, NPN_BC547), gnd('gnd', 60, 320), gnd('gnd2', 280, 320), gnd('gnd3', 440, 300),
+], ['v1:p>r1:a', 'r1:b>ld:a', 'ld:b>gnd2:gnd', 'r1:b>q1:b', 'v1:p>rl:a', 'rl:b>d1:a', 'd1:k>q1:c', 'q1:e>gnd3:gnd',
+    'v1:n>gnd:gnd']),
+'photodiode_modes': () => build('photodiode_modes', [
+    vsrc('v1', 'V1', 40, 160, 9), res('r1', 'R1', 180, 40, 100000), photodiode('pd1', 'PD1', 180, 180, 1000),
+    vmeter('vm1', 'VM1', 300, 100), photodiode('pd2', 'PD2', 420, 60, 1000), res('r2', 'R2', 420, 180, 1000000),
+    vmeter('vm2', 'VM2', 540, 120), gnd('gnd', 60, 300), gnd('gnd2', 280, 300), gnd('gnd3', 520, 300),
+], ['v1:p>r1:a', 'r1:b>pd1:k', 'pd1:a>gnd2:gnd', 'vm1:p>r1:a', 'vm1:n>r1:b', 'pd2:a>r2:a', 'pd2:k>r2:b',
+    'r2:b>gnd3:gnd', 'vm2:p>r2:a', 'vm2:n>r2:b', 'v1:n>gnd:gnd']),
+'optocoupler_switch': () => build('optocoupler_switch', [
+    vsrc('v1', 'V1', 40, 160, 5), part('s1', 'SWITCH', 'S1', 120, 40, {closed: 1}), res('r1', 'R1', 220, 40, 470),
+    part('ok1', 'OPTOCOUPLER', 'OK1', 340, 100, {model: 'PC817', vf: 1.2, rOn: 15, maxCurrent: 0.05, ctr: 1, is: 1e-14,
+        bf: 300, br: 1, va: 0, temp: 27}),
+    res('rl', 'RL', 460, 40, 2200), vsrc('v2', 'V2', 580, 160, 12), vmeter('vm1', 'VM1', 480, 220),
+    gnd('gnd', 60, 300), gnd('gnd2', 320, 300), gnd('gnd3', 600, 300),
+], ['v1:p>s1:a', 's1:b>r1:a', 'r1:b>ok1:a', 'ok1:k>gnd2:gnd', 'v2:p>rl:a', 'rl:b>ok1:c', 'ok1:e>gnd3:gnd',
+    'vm1:p>ok1:c', 'vm1:n>ok1:e', 'v1:n>gnd:gnd', 'v2:n>gnd3:gnd']),
+});
+
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
 export const PRESETS = [
     {id: 'ohms_law', group: 'dc'},
@@ -1040,6 +1073,10 @@ export const PRESETS = [
     {id: 'scr_halfwave', group: 'semi'},
     {id: 'diac_relaxation', group: 'semi'},
     {id: 'triac_dimmer', group: 'semi'},
+    {id: 'led_colors', group: 'semi'},
+    {id: 'ldr_night_light', group: 'semi'},
+    {id: 'photodiode_modes', group: 'semi'},
+    {id: 'optocoupler_switch', group: 'semi'},
     {id: 'emitter_follower', group: 'semi'},
     {id: 'current_mirror', group: 'semi'},
     {id: 'mosfet_switch', group: 'semi'},
@@ -1109,7 +1146,8 @@ export const CURRICULUM = [
     {group: 'curriculum_electronics', presets: [
         'diode_forward', 'char_diode', 'zener_regulator', 'char_zener', 'char_bjt_input', 'char_bjt_output', 'char_mosfet',
         'char_jfet_output', 'char_jfet_transfer', 'jfet_self_bias', 'scr_latch', 'scr_two_transistor', 'scr_halfwave',
-        'diac_relaxation', 'triac_dimmer', 'bjt_test', 'bjt_test_fault_open', 'bjt_test_fault_short',
+        'diac_relaxation', 'triac_dimmer', 'led_colors', 'ldr_night_light', 'photodiode_modes', 'optocoupler_switch',
+        'bjt_test', 'bjt_test_fault_open', 'bjt_test_fault_short',
         'char_ce_transfer', 'opamp_transfer', 'bjt_fixed_bias', 'mosfet_switch', 'led_switch', 'bjt_divider_bias',
         'ce_amplifier', 'hybrid_pi_ce',
         'amp_rin_rout', 'cs_amplifier', 'opamp_noninverting', 'opamp_inverting', 'opamp_summing', 'opamp_difference',
