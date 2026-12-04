@@ -598,6 +598,163 @@ Object.assign({frequency: 1000, out: 'n:m1:d', phasors: ['v:vs', 'n:m1:d']}, AMP
 {tstop: 0.03, dt: 5e-5, method: 'be', ic: 'zero', probes: ['i:l1', 'v:r1']}),
 });
 
+// Exercises of the 2024 curriculum: amplifier stages, CMOS gates, networks, AC and three-phase measurements.
+const npn = (id, label, x, y, props) => ({id, type: 'NPN', label, x, y, props: Object.assign({}, props)});
+const pnp = (id, label, x, y, props) => ({id, type: 'PNP', label, x, y, props: Object.assign({}, props)});
+const mos = (type, id, label, x, y) => ({id, type, label, x, y, props: Object.assign({}, type === 'NMOS' ? MOS_N : MOS_P,
+    {model: undefined})});
+const part = (id, type, label, x, y, props = {}) => ({id, type, label, x, y, props});
+const ammeter = (id, label, x, y) => part(id, 'AMMETER', label, x, y);
+const watt = (id, label, x, y) => part(id, 'WATTMETER', label, x, y);
+const NPN_100 = Object.assign({}, NPN_BC547, NPN_FLAT);
+const BD139 = {model: 'BD139', is: 2e-14, bf: 100, br: 2, va: 50, temp: 27};
+const BD140 = {model: 'BD140', is: 2e-14, bf: 100, br: 2, va: 50, temp: 27};
+const PUSH_PULL = {tstop: 0.003, dt: 5e-6, method: 'be', ic: 'zero', probes: ['v:w1', 'v:rl']};
+const SUPPLY_3 = (id, x, y) => part(id, 'THREE_PHASE_SOURCE', 'G1', x, y, {vline: 400, frequency: 50, sequence: 0, delta: 0});
+const AC_THREE = {frequency: 50, fstart: 1, fstop: 1000, perDecade: 20};
+const cmosGate = (type) => {
+    const nand = type === 'cmos_nand';
+    return build(type, [
+        vsrc('v1', 'Vdd', 20, 40, 5),
+        part('sa', 'SWITCH_SPDT', 'A', 140, 180, {pos: 1}), part('sb', 'SWITCH_SPDT', 'B', 140, 320, {pos: 0}),
+        mos('PMOS', 'mp1', 'P1', 320, 40), mos('PMOS', 'mp2', 'P2', nand ? 460 : 320, nand ? 40 : 160),
+        mos('NMOS', 'mn1', 'N1', 320, nand ? 240 : 320), mos('NMOS', 'mn2', 'N2', nand ? 320 : 460, nand ? 360 : 320),
+        res('rl', 'RL', 580, 240, 1000000), vmeter('vm1', 'Y', 580, 160), gnd('gnd', 40, 120), gnd('gnd2', 340, 480),
+    ], ['v1:n>gnd:gnd', 'sa:b>v1:p', 'sb:b>v1:p', 'sa:a>gnd2:gnd', 'sb:a>gnd2:gnd', 'sa:c>mp1:g', 'sa:c>mn1:g', 'sb:c>mp2:g',
+        'sb:c>mn2:g', 'mp1:s>v1:p', 'rl:b>gnd2:gnd', 'vm1:n>gnd2:gnd', 'rl:a>vm1:p'].concat(nand ?
+        ['mp2:s>v1:p', 'mp1:d>mn1:d', 'mp2:d>mn1:d', 'mn1:s>mn2:d', 'mn2:s>gnd2:gnd', 'vm1:p>mn1:d'] :
+        ['mp1:d>mp2:s', 'mp2:d>mn1:d', 'mp2:d>mn2:d', 'mn1:s>gnd2:gnd', 'mn2:s>gnd2:gnd', 'vm1:p>mp2:d']));
+};
+Object.assign(BUILDERS, {
+'darlington': () => build('darlington', [
+    vsrc('vcc', 'Vcc', 20, 80, 12), vsrc('vin', 'Vin', 20, 260, 5),
+    ammeter('ac1', 'IC pair', 220, 20), res('rc1', 'RC1', 340, 20, 100), res('rb1', 'RB1', 140, 160, 1000000),
+    npn('q1', 'Q1', 300, 120, NPN_100), npn('q2', 'Q2', 420, 200, NPN_100),
+    ammeter('ac2', 'IC single', 540, 20), res('rc2', 'RC2', 660, 20, 100), res('rb2', 'RB2', 540, 160, 1000000),
+    npn('q3', 'Q3', 700, 160, NPN_100), gnd('gnd', 40, 340), gnd('gnd2', 440, 340), gnd('gnd3', 720, 340),
+], ['vcc:p>ac1:p', 'ac1:n>rc1:a', 'rc1:b>q1:c', 'rc1:b>q2:c', 'vin:p>rb1:a', 'rb1:b>q1:b', 'q1:e>q2:b', 'q2:e>gnd2:gnd',
+    'vcc:p>ac2:p', 'ac2:n>rc2:a', 'rc2:b>q3:c', 'vin:p>rb2:a', 'rb2:b>q3:b', 'q3:e>gnd3:gnd', 'vcc:n>gnd:gnd',
+    'vin:n>gnd:gnd']),
+'two_stage_ce': () => build('two_stage_ce', [
+    vsrc('vcc', 'Vcc', 20, 40, 12), gen('vs', 'Vs', 20, 300, {shape: 0, amplitude: 0.01, frequency: 1000}),
+    cap('ci', 'Ci', 120, 140, 1e-5), res('r1', 'R1', 220, 40, 47000), res('r2', 'R2', 220, 240, 10000),
+    res('rc1', 'Rc1', 340, 40, 2200), npn('q1', 'Q1', 340, 140, BJT_CE), res('re1', 'Re1', 340, 280, 470),
+    cap('c12', 'C12', 440, 120, 1e-5), res('r3', 'R3', 540, 40, 47000), res('r4', 'R4', 540, 240, 10000),
+    res('rc2', 'Rc2', 660, 40, 2200), npn('q2', 'Q2', 660, 140, BJT_CE), res('re2', 'Re2', 660, 280, 470),
+    cap('co', 'Co', 760, 120, 1e-5), res('rl', 'RL', 880, 200, 10000),
+    gnd('gnd', 40, 120), gnd('gnd2', 40, 380), gnd('gnd3', 440, 380), gnd('gnd4', 760, 380),
+], ['vcc:p>r1:a', 'vcc:p>rc1:a', 'vcc:p>r3:a', 'vcc:p>rc2:a', 'vcc:n>gnd:gnd', 'vs:p>ci:a', 'vs:n>gnd2:gnd', 'ci:b>q1:b',
+    'r1:b>q1:b', 'r2:a>q1:b', 'r2:b>gnd3:gnd', 'rc1:b>q1:c', 'q1:e>re1:a', 're1:b>gnd3:gnd', 'q1:c>c12:a', 'c12:b>q2:b',
+    'r3:b>q2:b', 'r4:a>q2:b', 'r4:b>gnd4:gnd', 'rc2:b>q2:c', 'q2:e>re2:a', 're2:b>gnd4:gnd', 'q2:c>co:a', 'co:b>rl:a',
+    'rl:b>gnd4:gnd'],
+{tstop: 0.004, dt: 5e-6, method: 'be', ic: 'dc', probes: ['v:vs', 'v:rl']},
+Object.assign({frequency: 1000, out: 'v:rl', phasors: ['v:vs', 'v:rl']}, AMP_AC)),
+'negative_feedback': () => build('negative_feedback', [
+    vsrc('vcc', 'Vcc', 40, 140, 12), res('r1', 'R1', 160, 20, 47000), res('rc', 'Rc', 380, 20, 2200),
+    res('r2', 'R2', 160, 220, 10000), npn('q1', 'Q1', 320, 140, BJT_CE), res('re', 'Re', 360, 280, 470),
+    part('s1', 'SWITCH', 'S1', 200, 360, {closed: 0}), cap('ce', 'Ce', 320, 360, 1e-4), cap('ci', 'Ci', 120, 120, 1e-5),
+    cap('co', 'Co', 480, 120, 1e-5), res('rl', 'RL', 600, 160, 10000),
+    gen('vs', 'Vs', 40, 300, {shape: 0, amplitude: 0.01, frequency: 1000}),
+    gnd('gnd', 80, 200), gnd('gnd2', 240, 280), gnd('gnd3', 420, 440), gnd('gnd4', 640, 240), gnd('gnd5', 80, 360),
+], ['vcc:p>r1:a', 'vcc:p>rc:a', 'r1:b>q1:b', 'r1:b>r2:a', 'r2:b>gnd2:gnd', 'rc:b>q1:c', 'q1:e>re:a', 're:b>gnd3:gnd',
+    'q1:e>s1:a', 's1:b>ce:a', 'ce:b>gnd3:gnd', 'vcc:n>gnd:gnd', 'vs:p>ci:a', 'ci:b>q1:b', 'vs:n>gnd5:gnd', 'q1:c>co:a',
+    'co:b>rl:a', 'rl:b>gnd4:gnd'],
+{tstop: 0.004, dt: 5e-6, method: 'be', ic: 'dc', probes: ['v:vs', 'v:rl']},
+Object.assign({frequency: 1000, out: 'v:rl', phasors: ['v:vs', 'v:rl']}, AMP_AC)),
+'class_b_pushpull': () => build('class_b_pushpull', [
+    vsrc('vp', '+V', 40, 40, 12), vsrc('vn', '-V', 40, 320, 12),
+    gen('w1', 'G1', 40, 180, {shape: 0, amplitude: 5, frequency: 1000}),
+    npn('q1', 'Q1', 260, 60, BD139), pnp('q2', 'Q2', 260, 240, BD140), res('rl', 'RL', 400, 180, 100),
+    gnd('gnd', 140, 100), gnd('gnd2', 140, 260), gnd('gnd3', 460, 280), gnd('gnd4', 40, 420),
+], ['vp:p>q1:c', 'vp:n>gnd:gnd', 'vn:p>gnd4:gnd', 'vn:n>q2:c', 'w1:p>q1:b', 'w1:p>q2:b', 'w1:n>gnd2:gnd', 'q1:e>q2:e',
+    'q1:e>rl:a', 'rl:b>gnd3:gnd'], PUSH_PULL),
+'class_ab_pushpull': () => build('class_ab_pushpull', [
+    vsrc('vp', '+V', 40, 20, 12), vsrc('vn', '-V', 40, 400, 12),
+    gen('w1', 'G1', 40, 220, {shape: 0, amplitude: 5, frequency: 1000}),
+    res('r1', 'R1', 160, 60, 1000), part('d1', 'DIODE', 'D1', 220, 160, DIODE_1N4148),
+    part('d2', 'DIODE', 'D2', 220, 280, DIODE_1N4148), res('r2', 'R2', 160, 360, 1000),
+    npn('q1', 'Q1', 400, 80, BD139), pnp('q2', 'Q2', 400, 280, BD140), res('rl', 'RL', 540, 220, 100),
+    gnd('gnd', 100, 100), gnd('gnd2', 100, 300), gnd('gnd3', 600, 320), gnd('gnd4', 40, 480),
+], ['vp:p>q1:c', 'vp:p>r1:a', 'vp:n>gnd:gnd', 'vn:p>gnd4:gnd', 'vn:n>q2:c', 'vn:n>r2:b', 'r1:b>q1:b', 'r1:b>d1:a',
+    'd1:k>d2:a', 'd2:k>q2:b', 'r2:a>q2:b', 'w1:p>d2:a', 'w1:n>gnd2:gnd', 'q1:e>q2:e', 'q1:e>rl:a', 'rl:b>gnd3:gnd'],
+PUSH_PULL),
+'opamp_power_booster': () => build('opamp_power_booster', [
+    vsrc('vp', '+V', 40, 20, 12), vsrc('vn', '-V', 40, 380, 12),
+    gen('w1', 'G1', 40, 240, {shape: 0, amplitude: 2, frequency: 200}), amp('u1', 'U1', 220, 160),
+    npn('q1', 'Q1', 400, 60, BD139), pnp('q2', 'Q2', 400, 260, BD140), res('rl', 'RL', 600, 220, 100),
+    res('r1', 'R1', 100, 140, 10000), res('r2', 'R2', 240, 60, 10000),
+    gnd('gnd', 100, 80), gnd('gnd2', 100, 300), gnd('gnd3', 640, 320), gnd('gnd4', 40, 460), gnd('gnd5', 40, 180),
+], ['vp:p>q1:c', 'vp:n>gnd:gnd', 'vn:p>gnd4:gnd', 'vn:n>q2:c', 'w1:p>u1:inp', 'w1:n>gnd2:gnd', 'u1:out>q1:b', 'u1:out>q2:b',
+    'q1:e>q2:e', 'q1:e>rl:a', 'rl:b>gnd3:gnd', 'r1:a>gnd5:gnd', 'r1:b>u1:inn', 'r2:a>u1:inn', 'r2:b>rl:a'],
+{tstop: 0.015, dt: 2e-5, method: 'be', ic: 'zero', probes: ['v:w1', 'v:rl', 'v:u1']}),
+'cmos_nand': () => cmosGate('cmos_nand'),
+'cmos_nor': () => cmosGate('cmos_nor'),
+'kirchhoff_two_loops': () => build('kirchhoff_two_loops', [
+    vsrc('v1', 'V1', 40, 180, 12), ammeter('am1', 'I1', 120, 40), res('r1', 'R1', 220, 40, 200),
+    ammeter('am3', 'I3', 360, 120), res('r3', 'R3', 360, 220, 600),
+    res('r2', 'R2', 480, 40, 300), ammeter('am2', 'I2', 600, 40), vsrc('v2', 'V2', 680, 180, 6), gnd('gnd', 380, 340),
+], ['v1:p>am1:p', 'am1:n>r1:a', 'r1:b>am3:p', 'am3:n>r3:a', 'r3:b>v1:n', 'v2:p>am2:p', 'am2:n>r2:b', 'r2:a>r1:b',
+    'v2:n>r3:b', 'r3:b>gnd:gnd']),
+'potentials': () => build('potentials', [
+    vsrc('v1', 'V1', 40, 160, 12), res('r1', 'R1', 160, 40, 1000), res('r2', 'R2', 320, 40, 2000),
+    res('r3', 'R3', 320, 260, 3000), vmeter('vm1', 'VA', 160, 140), vmeter('vm2', 'VB', 300, 140),
+    vmeter('vm3', 'VC', 160, 340), gnd('gnd', 480, 140),
+], ['v1:p>r1:a', 'r1:b>r2:a', 'r2:b>gnd:gnd', 'r2:b>r3:b', 'r3:a>v1:n', 'vm1:p>r1:a', 'vm1:n>gnd:gnd', 'vm2:p>r1:b',
+    'vm2:n>gnd:gnd', 'vm3:p>v1:n', 'vm3:n>gnd:gnd']),
+'star_delta_transform': () => build('star_delta_transform', [
+    res('dab', 'Rab', 160, 40, 300), res('dbc', 'Rbc', 260, 140, 600), res('dca', 'Rca', 60, 140, 900),
+    part('om1', 'OHMMETER', 'D: A-B', 60, 40), part('om2', 'OHMMETER', 'D: B-C', 300, 40),
+    res('ra', 'Ra', 480, 40, 150), res('rb', 'Rb', 620, 40, 100), res('rc', 'Rc', 560, 160, 300),
+    part('om3', 'OHMMETER', 'Y: A-B', 480, 260), part('om4', 'OHMMETER', 'Y: B-C', 660, 260),
+    gnd('gnd', 180, 240), gnd('gnd2', 580, 340),
+], ['dab:a>dca:a', 'dab:b>dbc:a', 'dca:b>dbc:b', 'dbc:b>gnd:gnd', 'om1:p>dab:a', 'om1:n>dab:b', 'om2:p>dab:b',
+    'om2:n>dbc:b', 'ra:b>rb:a', 'rb:a>rc:a', 'rc:b>gnd2:gnd', 'om3:p>ra:a', 'om3:n>rb:b', 'om4:p>rb:b', 'om4:n>rc:b']),
+'ac_phase_difference': () => build('ac_phase_difference', [
+    gen('w1', 'G1', 40, 120, {shape: 0, amplitude: 10, frequency: 1000}), ind('l1', 'L1', 180, 40, 0.009189),
+    res('r1', 'R1', 340, 40, 100), gnd('gnd', 160, 200),
+], ['w1:p>l1:a', 'l1:b>r1:a', 'r1:b>w1:n', 'w1:n>gnd:gnd'],
+{tstop: 0.004, dt: 4e-6, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:r1']},
+Object.assign({frequency: 1000, out: 'v:r1', phasors: ['v:w1', 'v:r1', 'v:l1']}, AC_SWEEP)),
+'ac_parallel_rlc_ammeters': () => build('ac_parallel_rlc_ammeters', [
+    gen('w1', 'G1', 40, 160, {shape: 0, amplitude: 14.1421, frequency: 1000}), ammeter('am0', 'I', 140, 40),
+    ammeter('am1', 'IR', 260, 80), res('r1', 'R', 260, 220, 100), ammeter('am2', 'IL', 400, 80),
+    res('rw', 'Rw', 400, 180, 2), ind('l1', 'L', 400, 260, 0.01),
+    ammeter('am3', 'IC', 540, 80), cap('c1', 'C', 540, 220, 1e-6), gnd('gnd', 80, 300),
+], ['w1:p>am0:p', 'am0:n>am1:p', 'am0:n>am2:p', 'am0:n>am3:p', 'am1:n>r1:a', 'am2:n>rw:a', 'rw:b>l1:a', 'am3:n>c1:a', 'r1:b>w1:n',
+    'l1:b>w1:n', 'c1:b>w1:n', 'w1:n>gnd:gnd'],
+{tstop: 0.004, dt: 4e-6, method: 'trap', ic: 'zero', probes: ['v:w1', 'i:w1']},
+Object.assign({frequency: 1000, out: 'v:r1', phasors: ['v:w1', 'i:r1', 'i:l1', 'i:c1', 'i:w1']}, AC_SWEEP)),
+'ac_power_factor_measure': () => build('ac_power_factor_measure', [
+    gen('w1', 'G1', 40, 160, {shape: 0, amplitude: 325.27, frequency: 50}), ammeter('am1', 'A', 140, 40),
+    watt('wm', 'W', 280, 40), vmeter('vm1', 'V', 420, 180), res('r1', 'R', 480, 40, 40), ind('l1', 'L', 600, 120, 0.095493),
+    gnd('gnd', 80, 300),
+], ['w1:p>am1:p', 'am1:n>wm:ip', 'wm:in>r1:a', 'r1:b>l1:a', 'l1:b>w1:n', 'wm:vp>r1:a', 'wm:vn>w1:n', 'vm1:p>r1:a',
+    'vm1:n>w1:n', 'w1:n>gnd:gnd'],
+{tstop: 0.06, dt: 5e-5, method: 'trap', ic: 'zero', probes: ['v:w1', 'i:w1']},
+{frequency: 50, out: 'v:l1', phasors: ['v:w1', 'v:r1', 'v:l1', 'i:w1'], fstart: 1, fstop: 1000, perDecade: 40}),
+'coupled_resonant': () => build('coupled_resonant', [
+    gen('w1', 'G1', 40, 140, {shape: 0, amplitude: 10, frequency: 1591.55}), res('r1', 'R1', 140, 40, 10),
+    cap('c1', 'C1', 260, 40, 1e-6), part('t1', 'TRANSFORMER', 'T1', 400, 100, {l1: 0.01, ratio: 1, k: 0.2, ideal: 0}),
+    cap('c2', 'C2', 540, 40, 1e-6), res('r2', 'R2', 640, 140, 10), gnd('gnd', 80, 260), gnd('gnd2', 600, 260),
+], ['w1:p>r1:a', 'r1:b>c1:a', 'c1:b>t1:p1', 't1:p2>w1:n', 'w1:n>gnd:gnd', 't1:s1>c2:a', 'c2:b>r2:a', 'r2:b>t1:s2',
+    't1:s2>gnd2:gnd'],
+{tstop: 0.01, dt: 5e-6, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:r2']},
+{frequency: 1591.55, out: 'v:r2', phasors: ['v:w1', 'v:r2'], fstart: 500, fstop: 5000, perDecade: 400}),
+'three_one_wattmeter': () => build('three_one_wattmeter', [
+    SUPPLY_3('s', 40, 100), watt('w1', 'W1', 220, 20),
+    part('l', 'THREE_PHASE_LOAD', 'Z1', 440, 100, {resistance: 40, inductance: 0.1, delta: 0}), gnd('gnd', 60, 240),
+], ['s:a>w1:ip', 'w1:in>l:a', 's:b>l:b', 's:c>l:c', 's:n>l:n', 'w1:vp>s:a', 'w1:vn>s:n', 's:n>gnd:gnd'], null,
+Object.assign({out: 'v:l:a', phasors: ['v:s:a', 'i:s:a']}, AC_THREE)),
+'three_three_wattmeter': () => build('three_three_wattmeter', [
+    SUPPLY_3('s', 40, 140), watt('w1', 'W1', 220, 20), watt('w2', 'W2', 220, 140), watt('w3', 'W3', 220, 260),
+    res('ra', 'Ra', 400, 40, 50), res('rb', 'Rb', 400, 160, 100), res('rc', 'Rc', 400, 280, 200),
+    part('sw', 'SWITCH', 'S1', 400, 380, {closed: 1}), ammeter('am', 'AN', 260, 380), gnd('gnd', 60, 280),
+], ['s:a>w1:ip', 'w1:in>ra:a', 's:b>w2:ip', 'w2:in>rb:a', 's:c>w3:ip', 'w3:in>rc:a', 'ra:b>rb:b', 'rb:b>rc:b', 'rc:b>sw:b',
+    'sw:a>am:n', 'am:p>s:n', 'w1:vp>s:a', 'w2:vp>s:b', 'w3:vp>s:c', 'w1:vn>ra:b', 'w2:vn>rb:b', 'w3:vn>rc:b',
+    's:n>gnd:gnd'], null,
+Object.assign({out: 'v:ra', phasors: ['v:s:a', 'v:s:b', 'v:s:c', 'i:s:n']}, AC_THREE)),
+});
+
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
 export const PRESETS = [
     {id: 'ohms_law', group: 'dc'},
@@ -614,6 +771,9 @@ export const PRESETS = [
     {id: 'lamp_power', group: 'dc'},
     {id: 'max_power', group: 'dc'},
     {id: 'thevenin', group: 'dc'},
+    {id: 'kirchhoff_two_loops', group: 'dc'},
+    {id: 'potentials', group: 'dc'},
+    {id: 'star_delta_transform', group: 'dc'},
     {id: 'fault_series_open', group: 'fault'},
     {id: 'fault_series_short', group: 'fault'},
     {id: 'fault_divider_drift', group: 'fault'},
@@ -627,6 +787,8 @@ export const PRESETS = [
     {id: 'current_mirror', group: 'semi'},
     {id: 'mosfet_switch', group: 'semi'},
     {id: 'cmos_inverter', group: 'semi'},
+    {id: 'cmos_nand', group: 'semi'},
+    {id: 'cmos_nor', group: 'semi'},
     {id: 'rc_charge', group: 'tran'},
     {id: 'rc_discharge', group: 'tran'},
     {id: 'rl_rise', group: 'tran'},
@@ -645,6 +807,10 @@ export const PRESETS = [
     {id: 'ac_coil_pf', group: 'ac'},
     {id: 'ac_pf_correction', group: 'ac'},
     {id: 'ac_transformer', group: 'ac'},
+    {id: 'ac_phase_difference', group: 'ac'},
+    {id: 'ac_parallel_rlc_ammeters', group: 'ac'},
+    {id: 'ac_power_factor_measure', group: 'ac'},
+    {id: 'coupled_resonant', group: 'ac'},
     {id: 'opamp_inverting', group: 'amp'},
     {id: 'opamp_noninverting', group: 'amp'},
     {id: 'opamp_follower', group: 'amp'},
@@ -658,11 +824,44 @@ export const PRESETS = [
     {id: 'ce_amplifier', group: 'amp'},
     {id: 'cs_amplifier', group: 'amp'},
     {id: 'h_bridge', group: 'amp'},
+    {id: 'darlington', group: 'amp'},
+    {id: 'two_stage_ce', group: 'amp'},
+    {id: 'negative_feedback', group: 'amp'},
+    {id: 'class_b_pushpull', group: 'amp'},
+    {id: 'class_ab_pushpull', group: 'amp'},
+    {id: 'opamp_power_booster', group: 'amp'},
     {id: 'three_star_balanced', group: 'three'},
     {id: 'three_delta_load', group: 'three'},
     {id: 'three_unbalanced', group: 'three'},
     {id: 'three_two_wattmeter', group: 'three'},
     {id: 'three_pf_correction', group: 'three'},
+    {id: 'three_one_wattmeter', group: 'three'},
+    {id: 'three_three_wattmeter', group: 'three'},
+];
+
+/**
+ * The exercises of the 2024 curriculum in the order of the syllabus. They repeat presets of the groups above; each entry is a
+ * menu group with the language string group_<group>.
+ */
+export const CURRICULUM = [
+    {group: 'curriculum_electronics', presets: [
+        'diode_forward', 'zener_regulator', 'bjt_fixed_bias', 'mosfet_switch', 'led_switch', 'bjt_divider_bias',
+        'ce_amplifier', 'cs_amplifier', 'opamp_noninverting', 'opamp_inverting', 'opamp_summing', 'opamp_difference',
+        'half_wave_rectifier', 'bridge_rectifier', 'cmos_inverter', 'cmos_nand', 'cmos_nor', 'darlington',
+        'two_stage_ce', 'negative_feedback', 'class_b_pushpull', 'class_ab_pushpull', 'opamp_power_booster',
+    ]},
+    {group: 'curriculum_fee1', presets: [
+        'ohms_law', 'parallel_kcl', 'voltage_divider', 'pot_divider', 'loaded_divider', 'kirchhoff_two_loops',
+        'potentials', 'superposition', 'thevenin', 'wheatstone', 'star_delta_transform', 'max_power', 'lamp_power',
+        'rc_charge', 'rc_discharge', 'rl_rise', 'flyback_diode',
+    ]},
+    {group: 'curriculum_fee2', presets: [
+        'ac_phase_difference', 'ac_rc_lowpass', 'ac_cr_highpass', 'ac_series_resonance', 'ac_parallel_resonance',
+        'ac_parallel_rlc_ammeters', 'ac_bandpass', 'ac_coil_pf', 'ac_power_factor_measure', 'ac_pf_correction',
+        'rlc_ringing', 'ac_transformer', 'coupled_resonant', 'three_star_balanced', 'three_delta_load',
+        'three_unbalanced', 'three_one_wattmeter', 'three_two_wattmeter', 'three_three_wattmeter',
+        'three_pf_correction',
+    ]},
 ];
 
 /**
