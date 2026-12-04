@@ -29,6 +29,7 @@ const SIZES = {
     RESISTOR: {w: 80, h: 40},
     SWITCH: {w: 80, h: 40},
     VOLTAGE_SOURCE: {w: 60, h: 40},
+    BATTERY: {w: 60, h: 40},
     LED: {w: 60, h: 40},
     VOLTMETER: {w: 60, h: 40},
     AMMETER: {w: 60, h: 40},
@@ -51,6 +52,7 @@ const SIZES = {
     WAVE_SOURCE: {w: 60, h: 40},
     SWITCH_TIMED: {w: 80, h: 40},
     TRANSFORMER: {w: 80, h: 80},
+    AUTOTRANSFORMER: {w: 80, h: 80},
     OPAMP: {w: 80, h: 80},
     REGULATOR: {w: 80, h: 60},
     THREE_PHASE_SOURCE: {w: 80, h: 80},
@@ -65,6 +67,7 @@ const PIN_POSITIONS = {
     SWITCH_SPDT: {c: {x: 0, y: 30}, a: {x: 80, y: 10}, b: {x: 80, y: 50}},
     WATTMETER: {ip: {x: 0, y: 30}, 'in': {x: 60, y: 30}, vp: {x: 18, y: 60}, vn: {x: 42, y: 60}},
     TRANSFORMER: {p1: {x: 0, y: 20}, p2: {x: 0, y: 60}, s1: {x: 80, y: 20}, s2: {x: 80, y: 60}},
+    AUTOTRANSFORMER: {a: {x: 0, y: 20}, b: {x: 0, y: 60}, tap: {x: 80, y: 40}},
     // The source has its lines on the right, the load on the left; both have the neutral at the bottom.
     THREE_PHASE_SOURCE: {a: {x: 80, y: 20}, b: {x: 80, y: 40}, c: {x: 80, y: 60}, n: {x: 40, y: 80}},
     THREE_PHASE_LOAD: {a: {x: 0, y: 20}, b: {x: 0, y: 40}, c: {x: 0, y: 60}, n: {x: 40, y: 80}},

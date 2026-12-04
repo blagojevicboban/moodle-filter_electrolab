@@ -27,11 +27,12 @@ import Notification from 'core/notification';
 import {analyzeAc, sweepAc, phasorOf, validateOptions} from '../engine/ac';
 import {propsOf} from '../engine/dc';
 import {THREE_TYPES, threeProps} from '../engine/three';
+import {isTransformer} from '../engine/parts';
 import {formatSI} from './symbols';
 import {t} from './strings';
 
 const NONLINEAR = ['LED'];
-const REACTIVE = ['CAPACITOR', 'INDUCTOR', 'TRANSFORMER'];
+const REACTIVE = ['CAPACITOR', 'INDUCTOR', 'TRANSFORMER', 'AUTOTRANSFORMER'];
 const MAX_PHASORS = 4;
 const COLOURS = ['#0072b2', '#d55e00', '#009e73', '#cc79a7'];
 const OMEGA = 'Ω';
@@ -66,12 +67,12 @@ export function signalOptions(circuit) {
             return;
         }
         out.push({spec: 'v:' + n.id, label: 'V(' + name + ')', unit: 'V'});
-        if (n.type === 'TRANSFORMER') {
+        if (isTransformer(n)) {
             out.push({spec: 'v:' + n.id + ':s', label: 'V(' + name + ' sec)', unit: 'V'});
         }
         if (n.type !== 'VOLTMETER') {
             out.push({spec: 'i:' + n.id, label: 'I(' + name + ')', unit: 'A'});
-            if (n.type === 'TRANSFORMER') {
+            if (isTransformer(n)) {
                 out.push({spec: 'i:' + n.id + ':s', label: 'I(' + name + ' sec)', unit: 'A'});
             }
         }

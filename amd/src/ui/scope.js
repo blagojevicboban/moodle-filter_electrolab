@@ -26,6 +26,7 @@ import Templates from 'core/templates';
 import Notification from 'core/notification';
 import {runTransient, validateOptions, signal, measure, valueAt} from '../engine/tran';
 import {THREE_TYPES, threeProps} from '../engine/three';
+import {isTransformer} from '../engine/parts';
 import {formatSI} from './symbols';
 import {t} from './strings';
 
@@ -68,7 +69,7 @@ export function probeOptions(circuit) {
             });
             return;
         }
-        if (n.type === 'TRANSFORMER') {
+        if (isTransformer(n)) {
             ['', ':s'].forEach((side) => {
                 const winding = name + (side ? ' 2' : ' 1');
                 out.push({spec: 'v:' + n.id + side, label: 'V(' + winding + ')', unit: 'V'});

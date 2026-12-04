@@ -23,6 +23,7 @@
  */
 
 import {validateCircuit, prepare, newStates, settle, collect, propsOf, expandCircuit} from './dc';
+import {isTransformer, windingPins} from './parts';
 
 export const MAX_STEPS = 20000;
 const START_FRACTION = 1e-6;
@@ -100,8 +101,9 @@ function initialStates(circuit, ic) {
         } else if (node.type === 'INDUCTOR') {
             const explicit = ic === 'explicit' ? p.i0 : 0;
             ind.set(node.id, {v: 0, i: dc ? dc.sol[dc.setup.branchIdx.get(node.id)] : explicit});
-        } else if (node.type === 'TRANSFORMER') {
-            tr.set(node.id, {v1: 0, v2: 0, i1: windingCurrent(dc, node, 'p1', 'p2'), i2: windingCurrent(dc, node, 's1', 's2')});
+        } else if (isTransformer(node)) {
+            const [p1, p2, s1, s2] = windingPins(node);
+            tr.set(node.id, {v1: 0, v2: 0, i1: windingCurrent(dc, node, p1, p2), i2: windingCurrent(dc, node, s1, s2)});
         }
     }
     return {cap, ind, tr, status: 'ok', start: dc ? dc.states : null};
@@ -126,7 +128,7 @@ function advance(tran, res, circuit, pinNet, sol) {
             tran.cap.set(node.id, {v: res.voltages[node.id], i: res.currents[node.id]});
         } else if (node.type === 'INDUCTOR') {
             tran.ind.set(node.id, {v: res.voltages[node.id], i: res.currents[node.id]});
-        } else if (node.type === 'TRANSFORMER') {
+        } else if (isTransformer(node)) {
             tran.tr.set(node.id, {
                 v1: res.voltages[node.id], i1: res.currents[node.id],
                 v2: res.voltages[node.id + ':s'], i2: res.currents[node.id + ':s'],
@@ -176,7 +178,7 @@ export function runTransient(input, opts) {
         if (['GROUND', 'NOTE', 'OHMMETER'].includes(node.type)) {
             return;
         }
-        (node.type === 'TRANSFORMER' ? [node.id, node.id + ':s'] : [node.id]).forEach((key) => {
+        (isTransformer(node) ? [node.id, node.id + ':s'] : [node.id]).forEach((key) => {
             out.voltages[key] = [];
             out.currents[key] = [];
             out.powers[key] = [];
