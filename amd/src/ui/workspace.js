@@ -31,6 +31,7 @@ import {History} from './history';
 import {PRESETS, getPreset} from './presets';
 import {sizeOf, GRID} from './geometry';
 import {t} from './strings';
+import {fullscreenButton} from '../fullscreen';
 import {downloadSvg, downloadPng} from './exporter';
 import {validateCircuit, solveCircuit, TYPES, pinsOf, propsOf} from '../engine/dc';
 import {SEMI_TYPES, SEMI_DEFAULTS, SEMI_RANGES, SEMI_MODELS} from '../engine/semi';
@@ -250,6 +251,9 @@ export class Workspace {
             onDelete: () => this.deleteSelection(),
             onNudge: (dx, dy) => this.nudge(dx, dy),
         });
+        const frame = this.root.querySelector('.electrolab-workspace');
+        this.root.querySelector('.electrolab-toolbar').append(fullscreenButton({root: frame, label: t('fullscreen'),
+            exitLabel: t('exitfullscreen'), className: 'btn btn-secondary btn-sm', onChange: () => this.canvas.fit()}));
         this.root.addEventListener('click', (e) => this.onClick(e));
         this.root.addEventListener('change', (e) => this.onChange(e));
         this.root.addEventListener('keydown', (e) => this.onKey(e));
