@@ -610,7 +610,7 @@ const NPN_100 = Object.assign({}, NPN_BC547, NPN_FLAT);
 const BD139 = {model: 'BD139', is: 2e-14, bf: 100, br: 2, va: 50, temp: 27};
 const BD140 = {model: 'BD140', is: 2e-14, bf: 100, br: 2, va: 50, temp: 27};
 const PUSH_PULL = {tstop: 0.003, dt: 5e-6, method: 'be', ic: 'zero', probes: ['v:w1', 'v:rl']};
-const SUPPLY_3 = (id, x, y) => part(id, 'THREE_PHASE_SOURCE', 'G1', x, y, {vline: 400, frequency: 50, sequence: 0, delta: 0});
+const supply3 = (id, x, y) => part(id, 'THREE_PHASE_SOURCE', 'G1', x, y, {vline: 400, frequency: 50, sequence: 0, delta: 0});
 const AC_THREE = {frequency: 50, fstart: 1, fstop: 1000, perDecade: 20};
 const cmosGate = (type) => {
     const nand = type === 'cmos_nand';
@@ -741,12 +741,12 @@ Object.assign({frequency: 1000, out: 'v:r1', phasors: ['v:w1', 'i:r1', 'i:l1', '
 {tstop: 0.01, dt: 5e-6, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:r2']},
 {frequency: 1591.55, out: 'v:r2', phasors: ['v:w1', 'v:r2'], fstart: 500, fstop: 5000, perDecade: 400}),
 'three_one_wattmeter': () => build('three_one_wattmeter', [
-    SUPPLY_3('s', 40, 100), watt('w1', 'W1', 220, 20),
+    supply3('s', 40, 100), watt('w1', 'W1', 220, 20),
     part('l', 'THREE_PHASE_LOAD', 'Z1', 440, 100, {resistance: 40, inductance: 0.1, delta: 0}), gnd('gnd', 60, 240),
 ], ['s:a>w1:ip', 'w1:in>l:a', 's:b>l:b', 's:c>l:c', 's:n>l:n', 'w1:vp>s:a', 'w1:vn>s:n', 's:n>gnd:gnd'], null,
 Object.assign({out: 'v:l:a', phasors: ['v:s:a', 'i:s:a']}, AC_THREE)),
 'three_three_wattmeter': () => build('three_three_wattmeter', [
-    SUPPLY_3('s', 40, 140), watt('w1', 'W1', 220, 20), watt('w2', 'W2', 220, 140), watt('w3', 'W3', 220, 260),
+    supply3('s', 40, 140), watt('w1', 'W1', 220, 20), watt('w2', 'W2', 220, 140), watt('w3', 'W3', 220, 260),
     res('ra', 'Ra', 400, 40, 50), res('rb', 'Rb', 400, 160, 100), res('rc', 'Rc', 400, 280, 200),
     part('sw', 'SWITCH', 'S1', 400, 380, {closed: 1}), ammeter('am', 'AN', 260, 380), gnd('gnd', 60, 280),
 ], ['s:a>w1:ip', 'w1:in>ra:a', 's:b>w2:ip', 'w2:in>rb:a', 's:c>w3:ip', 'w3:in>rc:a', 'ra:b>rb:b', 'rb:b>rc:b', 'rc:b>sw:b',
