@@ -98,6 +98,8 @@ const DEFAULTS = {
     PNP: {label: 'Q', props: Object.assign({model: 'BC557'}, SEMI_DEFAULTS.PNP, SEMI_MODELS.PNP.BC557)},
     NMOS: {label: 'M', props: Object.assign({model: '2N7000'}, SEMI_DEFAULTS.NMOS, SEMI_MODELS.NMOS['2N7000'])},
     PMOS: {label: 'M', props: Object.assign({model: 'BS250'}, SEMI_DEFAULTS.PMOS, SEMI_MODELS.PMOS.BS250)},
+    NJFET: {label: 'J', props: Object.assign({model: '2N5457'}, SEMI_DEFAULTS.NJFET, SEMI_MODELS.NJFET['2N5457'])},
+    PJFET: {label: 'J', props: Object.assign({model: '2N5460'}, SEMI_DEFAULTS.PJFET, SEMI_MODELS.PJFET['2N5460'])},
 };
 
 // Properties shown in the inspector of the semiconductor parts, in this order.
@@ -109,11 +111,13 @@ const SEMI_FIELDS = {
     PNP: ['bf', 'br', 'va', 'temp', 'is'],
     NMOS: ['vth', 'k', 'lambda'],
     PMOS: ['vth', 'k', 'lambda'],
+    NJFET: ['idss', 'vp', 'lambda', 'is'],
+    PJFET: ['idss', 'vp', 'lambda', 'is'],
 };
 const SEMI_FIELD_STRINGS = {
     maxCurrent: 'prop_max_current', temp: 'prop_temp', is: 'prop_is', n: 'prop_n', vz: 'prop_vz', izt: 'prop_izt',
     maxPower: 'prop_max_power', bf: 'prop_bf', br: 'prop_br', va: 'prop_va', vth: 'prop_vth', k: 'prop_k',
-    lambda: 'prop_lambda',
+    lambda: 'prop_lambda', idss: 'prop_idss', vp: 'prop_vp',
 };
 
 // Number fields of the properties panel: property key, label string, bounds and step.
@@ -206,6 +210,19 @@ const MODELS = Object.assign({}, SEMI_MODELS, REGULATOR_MODELS, RESISTOR_MODELS)
 // Resistor materials only set the temperature law, so another resistance or temperature keeps the chosen material.
 const keepsModel = (type, key) => type === 'RESISTOR' && key !== 'alpha' && key !== 'beta';
 const MODEL_DEFAULTS = Object.assign({}, SEMI_DEFAULTS, REGULATOR_DEFAULTS);
+
+// MOSFET models that are power parts of the vertical (VMOS) kind.
+const POWER_MOS = ['IRF540', 'IRF9540'];
+
+/**
+ * Name of a part model in the list of the properties panel.
+ *
+ * @param {string} model model name
+ * @returns {string}
+ */
+function modelLabel(model) {
+    return POWER_MOS.includes(model) ? model + ' ' + t('model_power') : model;
+}
 
 /**
  * Format a power for the results table.
@@ -1017,7 +1034,8 @@ export class Workspace {
             })),
             hasModels: !!MODELS[node.type] && !(node.hidden && !this.lockable),
             models: MODELS[node.type] ? [{value: '', label: t('model_custom'), selected: !node.props?.model}].concat(
-                Object.keys(MODELS[node.type]).map((m) => ({value: m, label: m, selected: node.props?.model === m}))) : [],
+                Object.keys(MODELS[node.type]).map((m) => ({value: m, label: modelLabel(m), selected: node.props?.model === m}))) :
+                [],
             hasPos: node.type === 'SWITCH_SPDT',
             posOptions: [
                 {value: 0, label: t('spdt_a'), selected: p.pos === 0},
@@ -1207,6 +1225,12 @@ export class Workspace {
      * @returns {object[]} selects for the inspector template
      */
     selectsOf(node, p) {
+        if (node.type === 'OHMMETER') {
+            return [{
+                key: 'mode', label: t('prop_meter_mode'),
+                options: [0, 1].map((v) => ({value: v, label: t(v ? 'meter_diode' : 'meter_ohms'), selected: p.mode === v})),
+            }];
+        }
         if (node.type === 'WAVE_SOURCE') {
             return [{
                 key: 'shape', label: t('prop_shape'),
@@ -1330,9 +1354,11 @@ export class Workspace {
             const pw = this.result.powers[n.id];
             if (n.type === 'OHMMETER') {
                 const r = this.result.resistances[n.id];
+                const diode = propsOf(n).mode === 1;
+                const open = diode ? 'OL' : '∞';
                 return {
                     label: n.label || n.id, voltage: '', current: '', power: '',
-                    state: r === null ? '∞' : Number(r.toFixed(3)) + ' Ω', warn: false,
+                    state: r === null ? open : Number(r.toFixed(3)) + (diode ? ' V' : ' Ω'), warn: false,
                 };
             }
             return {

@@ -818,6 +818,9 @@ export class Canvas {
      */
     ohmReading(node) {
         const r = this.result.resistances ? this.result.resistances[node.id] : null;
+        if (propsOf(node).mode === 1) {
+            return r === null || r === undefined ? 'OL' : formatVolts(r);
+        }
         return r === null || r === undefined ? '∞' : formatOhms(r);
     }
 
@@ -832,7 +835,8 @@ export class Canvas {
      */
     drawMeter(g, node, w, h, ok) {
         const isV = node.type === 'VOLTMETER';
-        const symbol = {VOLTMETER: 'V', AMMETER: 'A', OHMMETER: 'Ω'}[node.type];
+        const diode = node.type === 'OHMMETER' && propsOf(node).mode === 1;
+        const symbol = diode ? '▷|' : {VOLTMETER: 'V', AMMETER: 'A', OHMMETER: 'Ω'}[node.type];
         svgEl('path', {'d': `M0,20 H14 M46,20 H${w}`, 'class': 'electrolab-dc-stroke'}, g);
         svgEl('circle', {'cx': 30, 'cy': 20, 'r': 16, 'class': 'electrolab-body dc-meter'}, g);
         this.text(g, 30, 25, symbol, 'electrolab-type');

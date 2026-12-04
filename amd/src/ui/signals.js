@@ -25,7 +25,7 @@ import {SWEEPABLE} from '../engine/dcsweep';
 import {propsOf} from '../engine/dc';
 
 const SEMI_SIGNALS = {NPN: ['vbe', 'vce', 'ib', 'ic'], PNP: ['vbe', 'vce', 'ib', 'ic'], NMOS: ['vgs', 'vds', 'id'],
-    PMOS: ['vgs', 'vds', 'id']};
+    PMOS: ['vgs', 'vds', 'id'], NJFET: ['vgs', 'vds', 'id', 'ig'], PJFET: ['vgs', 'vds', 'id', 'ig']};
 const KIND_UNITS = {v: 'V', n: 'V', i: 'A', p: 'W'};
 
 /**

@@ -418,3 +418,25 @@ Golden corpus `golden-dependent` (12 cases) is compared with tolerance 1e-9 + 1e
   `values`}] (up to 100)}. `set` holds source values, potentiometer positions and switch positions at the time of the reading.
 
 Golden corpus `golden-sweep` (23 cases) is compared with tolerance 1e-9 + 1e-5 relative between JavaScript and PHP.
+
+## 17. Junction field-effect transistors and the diode test
+
+`NJFET` and `PJFET`, pins `g`, `d`, `s`. Properties: `idss` (0.003 A, 1e-5..1), `vp` (pinch-off voltage with the sign of
+the data sheet: -2 V, -20..-0.1 for N; 2 V, 0.1..20 for P), `lambda` (0.01, 0..0.5), `is` (gate junctions, 1e-14 A). The
+P-channel part is the N-channel one with all voltages and currents mirrored.
+
+- Channel (Shichman-Hodges): the square law of the MOSFET of section 7 with threshold $V_P$ and $k = 2 I_{DSS} / V_P^2$,
+  so $I_D = I_{DSS} (1 - V_{GS}/V_P)^2 (1 + \lambda V_{DS})$ in saturation; symmetric in drain and source.
+- Gate: two diodes ($n$ = 1, 27 C) from gate to source and from gate to drain; a forward biased gate draws current.
+- Newton: junction voltages $V_{GS}$ and $V_{GD}$; above the critical voltage limited like a junction, otherwise in steps of
+  at most 1.5 V.
+- Results: `semis[id]` = `id ig vgs vds region` (`cutoff`, `ohmic`, `saturation`), voltages in N-channel polarity;
+  `voltages` is $V_{DS}$ and `currents` $I_D$ (current into the drain). Small-signal AC uses the derivatives at the
+  operating point. Faults as for the MOSFET.
+
+**Diode test.** `OHMMETER` has `mode` 0 (resistance, section 5) or 1 (diode test). In mode 1 every source is set to zero
+(voltage, current, EMF, amplitude and offset), a test source of 3 V behind 2 kOhm (1.5 mA in parallel with 2 kOhm) is
+connected to `p` and `n` and the circuit is solved with its semiconductors and LEDs. `resistances[id]` then holds the
+voltage across the pins in volts (3 decimals), or null (shown as OL) above 2.5 V or when the circuit cannot be solved.
+
+Golden corpus `golden-jfet` (22 cases) is compared with tolerance 1e-9 + 1e-5 relative between JavaScript and PHP.

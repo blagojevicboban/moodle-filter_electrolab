@@ -38,7 +38,7 @@ const ONE_OVER_SQRT2 = Math.SQRT1_2;
 // Parts that cannot be linearised (the LED model is piecewise linear and has no small-signal form).
 const NONLINEAR = ['LED'];
 // Parts that need the DC operating point before the small-signal analysis.
-const BIASED = ['DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS', 'OPAMP', 'REGULATOR'];
+const BIASED = ['DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS', 'NJFET', 'PJFET', 'OPAMP', 'REGULATOR'];
 // Line pairs of the line voltages of a three-phase part.
 const SIDES_AB = [['a', 'b'], ['b', 'c'], ['c', 'a']];
 // Parts read as the voltage across a pin pair and the current of their branch row.

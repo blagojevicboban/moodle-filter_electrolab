@@ -44,6 +44,8 @@ export const FAULT_PINS = {
     PNP: ['b', 'c', 'e'],
     NMOS: ['g', 'd', 's'],
     PMOS: ['g', 'd', 's'],
+    NJFET: ['g', 'd', 's'],
+    PJFET: ['g', 'd', 's'],
     VOLTAGE_SOURCE: ['p', 'n'],
     WAVE_SOURCE: ['p', 'n'],
     OPAMP: ['inp', 'inn', 'out'],

@@ -902,6 +902,45 @@ Object.assign(BUILDERS, {
 {source: 'rv', start: 0, stop: 1, step: 0.01, x: 'n:rv:w', y: ['n:u1:out']}),
 });
 
+// Junction field-effect transistors and the diode test of a multimeter.
+const JFET_N = {model: '2N5457', idss: 0.003, vp: -2, lambda: 0.005, is: 1e-14};
+const jfet = (id, label, x, y) => part(id, 'NJFET', label, x, y, Object.assign({}, JFET_N));
+const diodeMeter = (x, y) => part('om1', 'OHMMETER', 'DMM', x, y, {mode: 1});
+const tester = (id, fault) => {
+    const q = npn('q1', 'Q1', 300, 140, NPN_BC547);
+    const circuit = build(id, [diodeMeter(80, 160), fault ? Object.assign(q, {fault}) : q, gnd('gnd', 340, 300)],
+        ['om1:p>q1:b', 'om1:n>q1:e', 'q1:e>gnd:gnd']);
+    if (fault) {
+        circuit.meta.diagnose = {parts: ['q1']};
+    }
+    return circuit;
+};
+Object.assign(BUILDERS, {
+'char_jfet_output': () => swept(build('char_jfet_output', [
+    vsrc('vg', 'VGS', 80, 180, 0.5), jfet('j1', 'J1', 260, 120), vsrc('v1', 'VDS', 440, 100, 5),
+    gnd('gnd', 80, 300), gnd('gnd2', 300, 300), gnd('gnd3', 460, 300),
+], ['vg:p>gnd:gnd', 'vg:n>j1:g', 'v1:p>j1:d', 'j1:s>gnd2:gnd', 'v1:n>gnd3:gnd']),
+{source: 'v1', start: 0, stop: 10, step: 0.1, param: {id: 'vg', values: [0, 0.5, 1, 1.5]}, x: 'semi:j1:vds',
+    y: ['semi:j1:id']}),
+'char_jfet_transfer': () => swept(build('char_jfet_transfer', [
+    vsrc('vg', 'VGS', 80, 180, 1), jfet('j1', 'J1', 260, 120), vsrc('v1', 'VDS', 440, 100, 10),
+    gnd('gnd', 80, 300), gnd('gnd2', 300, 300), gnd('gnd3', 460, 300),
+], ['vg:p>gnd:gnd', 'vg:n>j1:g', 'v1:p>j1:d', 'j1:s>gnd2:gnd', 'v1:n>gnd3:gnd']),
+{source: 'vg', start: 0, stop: 2.5, step: 0.05, x: 'semi:j1:vgs', y: ['semi:j1:id']}),
+'jfet_self_bias': () => build('jfet_self_bias', [
+    vsrc('vdd', 'Vdd', 40, 140, 15), res('rd', 'Rd', 300, 40, 4700), jfet('j1', 'J1', 320, 140),
+    res('rg', 'Rg', 160, 200, 1000000), res('rs', 'Rs', 320, 260, 680), cap('cs', 'Cs', 460, 260, 0.0001),
+    cap('ci', 'Ci', 160, 100, 1e-6), gen('vs', 'Vs', 40, 300, {shape: 0, amplitude: 0.05, frequency: 1000}),
+    vmeter('vm1', 'Vds', 460, 160), gnd('gnd', 80, 220), gnd('gnd2', 200, 340), gnd('gnd3', 360, 340),
+], ['vdd:p>rd:a', 'rd:b>j1:d', 'j1:s>rs:a', 'rs:b>gnd3:gnd', 'cs:a>j1:s', 'cs:b>gnd3:gnd', 'rg:a>j1:g', 'rg:b>gnd2:gnd',
+    'vs:p>ci:a', 'ci:b>j1:g', 'vs:n>gnd2:gnd', 'vdd:n>gnd:gnd', 'vm1:p>j1:d', 'vm1:n>j1:s'],
+{tstop: 0.004, dt: 5e-6, method: 'be', ic: 'dc', probes: ['v:vs', 'n:j1:d']},
+Object.assign({frequency: 1000, out: 'n:j1:d', phasors: ['v:vs', 'n:j1:d']}, AMP_AC)),
+'bjt_test': () => tester('bjt_test'),
+'bjt_test_fault_open': () => tester('bjt_test_fault_open', {kind: 'open', pin: 'e'}),
+'bjt_test_fault_short': () => tester('bjt_test_fault_short', {kind: 'short', pin: 'c', pin2: 'e'}),
+});
+
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
 export const PRESETS = [
     {id: 'ohms_law', group: 'dc'},
@@ -929,11 +968,16 @@ export const PRESETS = [
     {id: 'fault_series_short', group: 'fault'},
     {id: 'fault_divider_drift', group: 'fault'},
     {id: 'fault_bjt_base_open', group: 'fault'},
+    {id: 'bjt_test', group: 'fault'},
+    {id: 'bjt_test_fault_open', group: 'fault'},
+    {id: 'bjt_test_fault_short', group: 'fault'},
     {id: 'char_diode', group: 'char'},
     {id: 'char_zener', group: 'char'},
     {id: 'char_bjt_input', group: 'char'},
     {id: 'char_bjt_output', group: 'char'},
     {id: 'char_mosfet', group: 'char'},
+    {id: 'char_jfet_output', group: 'char'},
+    {id: 'char_jfet_transfer', group: 'char'},
     {id: 'char_ce_transfer', group: 'char'},
     {id: 'opamp_transfer', group: 'char'},
     {id: 'diode_forward', group: 'semi'},
@@ -943,6 +987,7 @@ export const PRESETS = [
     {id: 'npn_switch', group: 'semi'},
     {id: 'bjt_fixed_bias', group: 'semi'},
     {id: 'bjt_divider_bias', group: 'semi'},
+    {id: 'jfet_self_bias', group: 'semi'},
     {id: 'emitter_follower', group: 'semi'},
     {id: 'current_mirror', group: 'semi'},
     {id: 'mosfet_switch', group: 'semi'},
@@ -1011,6 +1056,7 @@ export const PRESETS = [
 export const CURRICULUM = [
     {group: 'curriculum_electronics', presets: [
         'diode_forward', 'char_diode', 'zener_regulator', 'char_zener', 'char_bjt_input', 'char_bjt_output', 'char_mosfet',
+        'char_jfet_output', 'char_jfet_transfer', 'jfet_self_bias', 'bjt_test', 'bjt_test_fault_open', 'bjt_test_fault_short',
         'char_ce_transfer', 'opamp_transfer', 'bjt_fixed_bias', 'mosfet_switch', 'led_switch', 'bjt_divider_bias',
         'ce_amplifier', 'hybrid_pi_ce',
         'amp_rin_rout', 'cs_amplifier', 'opamp_noninverting', 'opamp_inverting', 'opamp_summing', 'opamp_difference',

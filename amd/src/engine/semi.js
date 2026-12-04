@@ -14,7 +14,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * ElectroLab semiconductor device models: diodes, bipolar and field-effect transistors (docs/SEMANTICS.md).
+ * ElectroLab semiconductor device models: diodes, bipolar, MOS and junction field-effect transistors (docs/SEMANTICS.md).
  * Pure functions of the junction voltages; the Newton loop and the matrix stamps live in engine/dc.
  * Mirrored by qtype_electrolab\local\semi_models; keep both in step.
  *
@@ -31,7 +31,10 @@ const EXP_LIMIT = 40;
 const ZENER_N = 2;
 const SQRT2 = Math.sqrt(2);
 
-export const SEMI_TYPES = ['DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS'];
+export const SEMI_TYPES = ['DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS', 'NJFET', 'PJFET'];
+
+// Transistors described by two junction voltages: pins in the order control, output, common.
+export const TWO_JUNCTION_PINS = {NPN: ['b', 'c', 'e'], PNP: ['b', 'c', 'e'], NJFET: ['g', 'd', 's'], PJFET: ['g', 'd', 's']};
 
 export const SEMI_PINS = {
     DIODE: ['a', 'k'],
@@ -41,6 +44,8 @@ export const SEMI_PINS = {
     PNP: ['b', 'c', 'e'],
     NMOS: ['g', 'd', 's'],
     PMOS: ['g', 'd', 's'],
+    NJFET: ['g', 'd', 's'],
+    PJFET: ['g', 'd', 's'],
 };
 
 export const SEMI_DEFAULTS = {
@@ -51,6 +56,8 @@ export const SEMI_DEFAULTS = {
     PNP: {is: 1e-14, bf: 100, br: 1, va: 0, temp: 27},
     NMOS: {vth: 2, k: 0.02, lambda: 0.01},
     PMOS: {vth: 2, k: 0.02, lambda: 0.01},
+    NJFET: {idss: 0.003, vp: -2, lambda: 0.01, is: 1e-14},
+    PJFET: {idss: 0.003, vp: 2, lambda: 0.01, is: 1e-14},
 };
 
 export const SEMI_RANGES = {
@@ -61,6 +68,8 @@ export const SEMI_RANGES = {
     PNP: {is: [1e-18, 1e-6], bf: [5, 1000], br: [0.05, 100], va: [0, 1000], temp: [-55, 150]},
     NMOS: {vth: [0.1, 10], k: [0.00001, 100], lambda: [0, 0.5]},
     PMOS: {vth: [0.1, 10], k: [0.00001, 100], lambda: [0, 0.5]},
+    NJFET: {idss: [0.00001, 1], vp: [-20, -0.1], lambda: [0, 0.5], is: [1e-18, 1e-6]},
+    PJFET: {idss: [0.00001, 1], vp: [0.1, 20], lambda: [0, 0.5], is: [1e-18, 1e-6]},
 };
 
 /**
@@ -297,6 +306,53 @@ export function mosEval(p, vgs, vds) {
 }
 
 /**
+ * Junction field-effect transistor (Shichman-Hodges) with its two gate junctions, in N-channel polarity. The channel is
+ * the square law of the MOSFET with threshold vp and k = 2 idss / vp^2. The result has the shape of bjtEval, with gate,
+ * drain and source in the places of base, collector and emitter.
+ *
+ * @param {object} p properties with defaults applied
+ * @param {number} s polarity: 1 for NJFET, -1 for PJFET
+ * @param {number} vgs gate-source voltage (after the polarity sign)
+ * @param {number} vgd gate-drain voltage (after the polarity sign)
+ * @returns {{ic: number, ib: number, dIcBe: number, dIcBc: number, dIbBe: number, dIbBc: number, region: string}}
+ */
+export function jfetEval(p, s, vgs, vgd) {
+    const vp = s * p.vp;
+    const channel = mosEval({vth: vp, k: 2 * p.idss / (vp * vp), lambda: p.lambda}, vgs, vgs - vgd);
+    const vt = thermalVoltage(27);
+    const es = expc(vgs / vt);
+    const ed = expc(vgd / vt);
+    const igs = p.is * (es.e - 1);
+    const igd = p.is * (ed.e - 1);
+    const ggs = p.is * es.d / vt;
+    const ggd = p.is * ed.d / vt;
+    return {
+        ic: channel.ids - igd,
+        ib: igs + igd,
+        dIcBe: channel.gm + channel.gds,
+        dIcBc: -channel.gds - ggd,
+        dIbBe: ggs,
+        dIbBc: ggd,
+        region: channel.region === 'triode' ? 'ohmic' : channel.region,
+    };
+}
+
+/**
+ * Limit the gate junction voltages of a junction field-effect transistor: forward steps like a diode, others in bounded
+ * steps like a MOSFET.
+ *
+ * @param {object} p properties
+ * @param {number[]} vnew proposed [vgs, vgd]
+ * @param {number[]} vold previous [vgs, vgd]
+ * @returns {number[]}
+ */
+export function jfetLimit(p, vnew, vold) {
+    const vt = thermalVoltage(27);
+    const vc = vcrit(vt, p.is);
+    return vnew.map((v, k) => (v > vc ? pnjlim(v, vold[k], vt, vc) : steplim(v, vold[k])));
+}
+
+/**
  * Region label of a bipolar transistor from its polarity-normalised junction voltages.
  *
  * @param {number} vbe base-emitter voltage
@@ -346,6 +402,14 @@ export const SEMI_MODELS = {
         '2N7000': {vth: 2.1, k: 0.2, lambda: 0.02},
         'BS170': {vth: 2.1, k: 0.25, lambda: 0.02},
         'IRF540': {vth: 4, k: 20, lambda: 0.005},
+    },
+    NJFET: {
+        '2N5457': {idss: 0.003, vp: -2, lambda: 0.005},
+        'BF245A': {idss: 0.004, vp: -1.8, lambda: 0.005},
+        'J310': {idss: 0.04, vp: -4, lambda: 0.01},
+    },
+    PJFET: {
+        '2N5460': {idss: 0.003, vp: 2, lambda: 0.005},
     },
     PMOS: {
         'BS250': {vth: 2.5, k: 0.2, lambda: 0.02},
