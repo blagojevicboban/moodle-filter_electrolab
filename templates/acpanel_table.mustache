@@ -23,7 +23,7 @@
     {
         "hasRows": true,
         "rows": [
-            {"label": "R1", "voltage": "1 V ∠ 45°", "current": "1 mA ∠ 45°", "impedance": "1 kΩ + j0 Ω = 1 kΩ ∠ 0°", "p": "0.5 mW", "q": "0 var", "s": "0.5 mVA", "pf": "1"}
+            {"label": "R1", "voltage": "1 V ∠ 45°", "current": "1 mA ∠ 45°", "impedance": "1 kΩ + j0 Ω = 1 kΩ ∠ 0°", "admittance": "1 mS + j0 S = 1 mS ∠ 0°", "p": "0.5 mW", "q": "0 var", "s": "0.5 mVA", "pf": "1"}
         ]
     }
 }}
@@ -37,6 +37,7 @@
                 <th scope="col">{{#str}} ac_voltage, filter_electrolab {{/str}}</th>
                 <th scope="col">{{#str}} ac_current, filter_electrolab {{/str}}</th>
                 <th scope="col">{{#str}} ac_impedance, filter_electrolab {{/str}}</th>
+                <th scope="col">{{#str}} ac_admittance, filter_electrolab {{/str}}</th>
                 <th scope="col">{{#str}} ac_active, filter_electrolab {{/str}}</th>
                 <th scope="col">{{#str}} ac_reactive, filter_electrolab {{/str}}</th>
                 <th scope="col">{{#str}} ac_apparent, filter_electrolab {{/str}}</th>
@@ -46,7 +47,7 @@
         <tbody>
             {{#rows}}
             <tr>
-                <td>{{label}}</td><td>{{voltage}}</td><td>{{current}}</td><td>{{impedance}}</td><td>{{p}}</td><td>{{q}}</td><td>{{s}}</td><td>{{pf}}</td>
+                <td>{{label}}</td><td>{{voltage}}</td><td>{{current}}</td><td>{{impedance}}</td><td>{{admittance}}</td><td>{{p}}</td><td>{{q}}</td><td>{{s}}</td><td>{{pf}}</td>
             </tr>
             {{/rows}}
         </tbody>

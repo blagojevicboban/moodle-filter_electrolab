@@ -24,7 +24,7 @@
 
 import Templates from 'core/templates';
 import Notification from 'core/notification';
-import {analyzeAc, sweepAc, phasorOf, validateOptions} from '../engine/ac';
+import {analyzeAc, sweepAc, phasorOf, validateOptions, admittanceOf} from '../engine/ac';
 import {propsOf} from '../engine/dc';
 import {THREE_TYPES, threeProps} from '../engine/three';
 import {isTransformer} from '../engine/parts';
@@ -127,15 +127,16 @@ function formatDeg(deg) {
 }
 
 /**
- * Format a complex impedance as R + jX and in polar form.
+ * Format a complex impedance or admittance as a + jb and in polar form.
  *
- * @param {{re: number, im: number, mag: number, deg: number}} z impedance
+ * @param {{re: number, im: number, mag: number, deg: number}} z complex value
+ * @param {string} unit unit symbol
  * @returns {string}
  */
-function formatZ(z) {
+function formatComplex(z, unit) {
     const sign = z.im < 0 ? '−' : '+';
-    const rect = formatSI(z.re, OMEGA) + ' ' + sign + ' j' + formatSI(Math.abs(z.im), OMEGA);
-    return rect + ' = ' + formatSI(z.mag, OMEGA) + ' ∠ ' + formatDeg(z.deg);
+    const rect = formatSI(z.re, unit) + ' ' + sign + ' j' + formatSI(Math.abs(z.im), unit);
+    return rect + ' = ' + formatSI(z.mag, unit) + ' ∠ ' + formatDeg(z.deg);
 }
 
 /**
@@ -315,12 +316,14 @@ export class AcPanel {
                     return;
                 }
                 const z = this.point.impedances[n.id];
+                const y = admittanceOf(z);
                 const pw = this.point.powers[n.id];
                 rows.push({
                     label: n.label || n.id,
                     voltage: formatSI(v.mag * k, 'V') + ' ∠ ' + formatDeg(v.deg),
                     current: formatSI(i.mag * k, 'A') + ' ∠ ' + formatDeg(i.deg),
-                    impedance: z ? formatZ(z) : '',
+                    impedance: z ? formatComplex(z, OMEGA) : '',
+                    admittance: y ? formatComplex(y, 'S') : '',
                     p: formatSI(pw.p, 'W'), q: formatSI(pw.q, 'var'), s: formatSI(pw.s, 'VA'),
                     pf: pw.s > 1e-15 ? Number(pw.pf.toFixed(3)) + this.phaseWord(pw.q) : '',
                 });
@@ -354,7 +357,7 @@ export class AcPanel {
             p: formatSI(pw.p, 'W'), q: formatSI(pw.q, 'var'), s: formatSI(pw.s, 'VA'),
             pf: pw.s > 1e-15 ? Number(pw.pf.toFixed(3)) + this.phaseWord(pw.q) : '',
         });
-        const blank = {voltage: '', current: '', impedance: '', p: '', q: '', s: '', pf: ''};
+        const blank = {voltage: '', current: '', impedance: '', admittance: '', p: '', q: '', s: '', pf: ''};
         const rows = [];
         ['a', 'b', 'c'].forEach((tag) => {
             const pw = powers[n.id + ':' + tag];

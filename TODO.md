@@ -9,28 +9,20 @@ Izvor: nastavni plan i program za profil elektrotehničar informacionih tehnolog
 
 ## Stanje (2026-12-04)
 
-Faze F1–F8, F10 i F11 su spojene u `main` (filter PR #7–#16, qtype PR #1–#9). Faze sa oznakom „dizajn“ urađene su bez
+Faze F1–F12 su spojene u `main` (filter PR #7–#17, qtype PR #1–#10). Faze sa oznakom „dizajn“ urađene su bez
 čekanja na odobrenje; dizajn komentari su u issue-u #6. Verzija u `version.php` je i dalje `1.0.0` (`2026120310`).
 
 ## 1. Pre release-a
 
-- **CHANGELOG i verzija** u sva tri plugin-a: filter PR #2, #4, #7–#16 i qtype PR #1–#10 još nisu upisani u CHANGELOG.
+- **CHANGELOG i verzija** u sva tri plugin-a: filter PR #2, #4 i #7 nadalje i qtype PR #1 nadalje još nisu upisani u CHANGELOG.
   Sva tri plugin-a dobijaju isti `version` (`tiny` i `qtype` zavise od `filter_electrolab`); release radi release manager.
-- **Banke pitanja (F9, F12)**: qtype PR #10 (49 pitanja u `examples/`, popravka Moodle XML izvoza i uvoza i čuvanja
-  saveta) čeka spajanje.
 
-## 2. Preostalo iz plana
-
-- **Preset `cmos_inverter_transfer`** (F6): DC sweep U_izl(U_ul) CMOS invertora, prag i margine šuma.
-- **Preset `square_inverter`** (F5, opciono): H-most sa četvrtkom i transformatorom.
-- **Admitansa u tabeli AC analize** (OE, veze elemenata).
-
-## 3. Primećeno u radu
+## 2. Primećeno u radu
 
 - **qtype**: provera `table` u pitanju koje je napravio nastavnik bez uključene opcije za prikaz analize (`showanalyzer`)
   ne daje učeniku tabelu merenja. Predlog: forma pitanja to uključi sama ili upozori nastavnika.
 
-## 4. Van ElectroLab-a
+## 3. Van ElectroLab-a
 
 Kulonov zakon, električno polje (linije sila, vektor polja), magnetno polje provodnika i navojka, Lorencova i
 elektrodinamička sila, histerezis, DC motor i generator, obrtno magnetno polje: to nisu kola nego polja. Ako se rade, to je

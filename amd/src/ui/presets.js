@@ -498,6 +498,7 @@ const gnd = (id, x, y) => ({id, type: 'GROUND', x, y});
 const vmeter = (id, label, x, y) => ({id, type: 'VOLTMETER', label, x, y});
 const gen = (id, label, x, y, props) => ({id, type: 'WAVE_SOURCE', label, x, y, props});
 const MOS_BRIDGE = {vth: 2, k: 0.5, lambda: 0};
+const bridge = (type, id, label, x, y) => ({id, type, label, x, y, props: Object.assign({}, MOS_BRIDGE)});
 const BJT_CE = {model: 'BC547', is: 7e-15, bf: 300, br: 5, va: 80, temp: 27};
 const AMP_AC = {fstart: 10, fstop: 1000000, perDecade: 20};
 Object.assign(BUILDERS, {
@@ -900,6 +901,25 @@ Object.assign(BUILDERS, {
 ], ['v1:p>rv:a', 'v1:n>gnd:gnd', 'v2:p>gnd:gnd', 'v2:n>rv:b', 'rv:w>r1:a', 'r1:b>u1:inn', 'r2:a>u1:inn', 'r2:b>u1:out',
     'u1:inp>gnd2:gnd', 'u1:out>vm1:p', 'vm1:n>gnd3:gnd']),
 {source: 'rv', start: 0, stop: 1, step: 0.01, x: 'n:rv:w', y: ['n:u1:out']}),
+'cmos_inverter_transfer': () => swept(build('cmos_inverter_transfer', [
+    vsrc('v1', 'Vdd', 40, 40, 5), vsrc('v2', 'Vin', 40, 300, 2.5), mos('PMOS', 'mp', 'M1', 260, 60),
+    mos('NMOS', 'mn', 'M2', 260, 250), vmeter('vm1', 'Vout', 440, 180), gnd('gnd', 80, 120), gnd('gnd2', 80, 400),
+    gnd('gnd3', 280, 380), gnd('gnd4', 460, 280),
+], ['v1:p>mp:s', 'v2:p>mp:g', 'v2:p>mn:g', 'mp:d>mn:d', 'mn:s>gnd3:gnd', 'v1:n>gnd:gnd', 'v2:n>gnd2:gnd', 'mp:d>vm1:p',
+    'vm1:n>gnd4:gnd']),
+{source: 'v2', start: 0, stop: 5, step: 0.025, x: 'x', y: ['n:mp:d']}),
+'square_inverter': () => build('square_inverter', [
+    vsrc('vcc', 'Vcc', 40, 140, 12), bridge('PMOS', 'mp1', 'P1', 220, 40), bridge('NMOS', 'mn1', 'N1', 220, 200),
+    bridge('PMOS', 'mp2', 'P2', 480, 40), bridge('NMOS', 'mn2', 'N2', 480, 200),
+    res('rp', 'Rp', 300, 120, 0.2), part('t1', 'TRANSFORMER', 'T1', 380, 140, {l1: 0.5, ratio: 0.0522, k: 0.999, ideal: 0}),
+    res('rl', 'RL', 620, 140, 2200), vmeter('vm1', 'Vout', 720, 140),
+    gen('ga', 'GA', 40, 280, {shape: 3, amplitude: 12, frequency: 50, duty: 0.5}),
+    gen('gb', 'GB', 340, 300, {shape: 3, amplitude: 12, frequency: 50, duty: 0.5, phase: 180}),
+    gnd('gnd', 80, 220), gnd('gnd2', 80, 360), gnd('gnd3', 360, 380), gnd('gnd4', 360, 260), gnd('gnd5', 640, 260),
+], ['vcc:p>mp1:s', 'vcc:p>mp2:s', 'mp1:d>mn1:d', 'mp2:d>mn2:d', 'mp1:d>rp:a', 'rp:b>t1:p1', 'mp2:d>t1:p2', 'mn1:s>gnd4:gnd',
+    'mn2:s>gnd4:gnd', 'ga:p>mp1:g', 'ga:p>mn1:g', 'gb:p>mp2:g', 'gb:p>mn2:g', 'ga:n>gnd2:gnd', 'gb:n>gnd3:gnd',
+    'vcc:n>gnd:gnd', 't1:s1>rl:a', 'rl:b>t1:s2', 't1:s2>gnd5:gnd', 'vm1:p>rl:a', 'vm1:n>rl:b'],
+{tstop: 0.1, dt: 1e-4, method: 'be', ic: 'zero', probes: ['v:rl', 'i:vcc']}),
 });
 
 // Junction field-effect transistors and the diode test of a multimeter.
@@ -1133,6 +1153,7 @@ export const PRESETS = [
     {id: 'current_mirror', group: 'semi'},
     {id: 'mosfet_switch', group: 'semi'},
     {id: 'cmos_inverter', group: 'semi'},
+    {id: 'cmos_inverter_transfer', group: 'semi'},
     {id: 'cmos_nand', group: 'semi'},
     {id: 'cmos_nor', group: 'semi'},
     {id: 'logic_levels', group: 'semi'},
@@ -1182,6 +1203,7 @@ export const PRESETS = [
     {id: 'amp_rin_rout', group: 'amp'},
     {id: 'cs_amplifier', group: 'amp'},
     {id: 'h_bridge', group: 'amp'},
+    {id: 'square_inverter', group: 'amp'},
     {id: 'darlington', group: 'amp'},
     {id: 'two_stage_ce', group: 'amp'},
     {id: 'negative_feedback', group: 'amp'},
@@ -1211,7 +1233,8 @@ export const CURRICULUM = [
         'ce_amplifier', 'hybrid_pi_ce',
         'amp_rin_rout', 'cs_amplifier', 'opamp_noninverting', 'opamp_inverting', 'opamp_summing', 'opamp_difference',
         'half_wave_rectifier', 'bridge_rectifier',
-        'power_supply_full', 'regulator_dropout', 'zener_vs_ic_regulator', 'cmos_inverter', 'cmos_nand', 'cmos_nor', 'logic_levels',
+        'power_supply_full', 'regulator_dropout', 'zener_vs_ic_regulator', 'square_inverter', 'cmos_inverter',
+        'cmos_inverter_transfer', 'cmos_nand', 'cmos_nor', 'logic_levels',
         'darlington',
         'two_stage_ce', 'negative_feedback', 'class_b_pushpull', 'class_ab_pushpull', 'opamp_power_booster',
     ]},

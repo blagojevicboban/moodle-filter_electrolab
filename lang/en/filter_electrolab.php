@@ -25,6 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $string['ac_active'] = 'P (active)';
+$string['ac_admittance'] = 'Admittance Y = G + jB';
 $string['ac_apparent'] = 'S (apparent)';
 $string['ac_bandwidth'] = 'Bandwidth {$a}';
 $string['ac_bode'] = 'Frequency response (Bode plot)';
@@ -230,6 +231,8 @@ $string['preset_class_b_pushpull_desc'] = 'A complementary pair (BD139 and BD140
 $string['preset_class_b_pushpull_title'] = 'Class B push-pull stage';
 $string['preset_cmos_inverter_desc'] = 'With the input at the midpoint both transistors conduct and the output sits near 1.38 V. Move the input to see the transfer characteristic.';
 $string['preset_cmos_inverter_title'] = 'CMOS inverter at the midpoint';
+$string['preset_cmos_inverter_transfer_desc'] = 'A DC sweep of the input from 0 V to 5 V. With Vth = 1 V for both transistors the output stays near 5 V below the threshold of the inverter, falls steeply at 2.5 V and stays near 0 V above it. The points where the slope is -1 are U_IL = 2.125 V (output 4.625 V) and U_IH = 2.875 V (output 0.375 V), so both noise margins are 1.75 V: NM_L = U_IL - U_OL and NM_H = U_OH - U_IH.';
+$string['preset_cmos_inverter_transfer_title'] = 'CMOS inverter: transfer characteristic';
 $string['preset_cmos_nand_desc'] = 'Two PMOS transistors in parallel and two NMOS transistors in series. Switches A and B connect the inputs to 0 V or 5 V. The output Y is low (0 V) only when both inputs are high; in the other three cases it is close to 5 V. Fill in the truth table and watch which transistors conduct.';
 $string['preset_cmos_nand_title'] = 'CMOS NAND gate';
 $string['preset_cmos_nor_desc'] = 'Two PMOS transistors in series and two NMOS transistors in parallel. Switches A and B connect the inputs to 0 V or 5 V. The output Y is high (about 5 V) only when both inputs are low. Compare the circuit with the NAND gate.';
@@ -362,6 +365,8 @@ $string['preset_scr_latch_desc'] = 'Run the transient analysis. S2 gives the gat
 $string['preset_scr_latch_title'] = 'Latching a thyristor';
 $string['preset_scr_two_transistor_desc'] = 'A PNP and an NPN transistor feed each other’s base: this is the equivalent circuit of a thyristor. In the transient analysis a gate pulse (S2, 1 ms to 2 ms) starts the conduction and the pair stays on by itself.';
 $string['preset_scr_two_transistor_title'] = 'Two-transistor model of a thyristor';
+$string['preset_square_inverter_desc'] = 'A MOSFET H-bridge on 12 V, driven by two 50 Hz square waves in antiphase, switches the primary of a step-up transformer (Rp is the resistance of the winding). Open the oscilloscope: the 2.2 kΩ load gets a square wave of about ±209 V and takes about 20 W, while the battery supplies about 1.9 A. A square wave of 209 V has an rms value of 209 V but a lower peak than the 325 V of the mains. In the DC view the winding is a plain wire, so judge the circuit on the oscilloscope.';
+$string['preset_square_inverter_title'] = 'Square-wave inverter with a transformer';
 $string['preset_staircase_switch_desc'] = 'Click either SPDT switch to turn the lamp on or off from both places.';
 $string['preset_staircase_switch_title'] = 'Two-way (staircase) switch';
 $string['preset_star_delta_transform_desc'] = 'A delta of 300 Ω, 600 Ω and 900 Ω and the equivalent star of 150 Ω, 100 Ω and 300 Ω. The ohmmeters show the same resistance between the same terminals of both networks: 250 Ω between A and B and 400 Ω between B and C. Calculate the star from the delta and check the third pair.';

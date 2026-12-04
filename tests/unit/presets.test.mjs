@@ -28,7 +28,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {PRESETS, CURRICULUM, getPreset} from '../../amd/src/ui/presets.js';
 import {validateCircuit, solveCircuit} from '../../amd/src/engine/dc.js';
-import {analyzeAc, sweepAc} from '../../amd/src/engine/ac.js';
+import {analyzeAc, sweepAc, admittanceOf} from '../../amd/src/engine/ac.js';
+import {runSweep, sweepSignal, sweepMeasure} from '../../amd/src/engine/dcsweep.js';
+import {runTransient, signal} from '../../amd/src/engine/tran.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const lang = fs.readFileSync(path.join(root, 'lang', 'en', 'filter_electrolab.php'), 'utf8');
@@ -161,4 +163,34 @@ test('CMOS gate presets follow their truth tables', () => {
             assert.ok(high ? y > 4.9 : y < 0.1, id + ' ' + i + ' ' + y);
         });
     }
+});
+
+test('CMOS inverter transfer characteristic: threshold and noise margins', () => {
+    const c = getPreset('cmos_inverter_transfer');
+    const run = runSweep(c, c.meta.dcsweep);
+    assert.equal(run.status, 'ok');
+    const y = sweepSignal(run, 0, 'n:mp:d');
+    const at = (x) => sweepMeasure(run.x, y, {measure: 'at', at: x});
+    assert.ok(Math.abs(at(2.125) - 4.625) < 1e-3);
+    assert.ok(Math.abs(at(2.875) - 0.375) < 1e-3);
+    assert.ok(at(2.45) > 3.9 && at(2.55) < 1.1);
+});
+
+test('square-wave inverter: the load gets a square wave of about 209 V', () => {
+    const c = getPreset('square_inverter');
+    const run = runTransient(c, c.meta.tran);
+    assert.equal(run.status, 'ok');
+    const v = signal(run, 'v:rl').slice(-200);
+    assert.ok(Math.abs(Math.max(...v) - 209) < 3);
+    assert.ok(Math.abs(Math.min(...v) + 209) < 3);
+});
+
+test('admittance is the reciprocal of the impedance', () => {
+    const y = admittanceOf({re: 30, im: 40, mag: 50, deg: 53.13});
+    assert.ok(Math.abs(y.re - 0.012) < 1e-12);
+    assert.ok(Math.abs(y.im + 0.016) < 1e-12);
+    assert.ok(Math.abs(y.mag - 0.02) < 1e-12);
+    assert.equal(y.deg, -53.13);
+    assert.equal(admittanceOf(undefined), null);
+    assert.equal(admittanceOf({re: 0, im: 0, mag: 0, deg: 0}), null);
 });
