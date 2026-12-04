@@ -285,6 +285,30 @@
     stroke: #dc2626;
 }
 
+.electrolab-svg .electrolab-body.dc-led-lit.dc-colour-red {
+    fill: #ff5c5c;
+}
+
+.electrolab-svg .electrolab-body.dc-led-lit.dc-colour-yellow {
+    fill: #ffd83b;
+}
+
+.electrolab-svg .electrolab-body.dc-led-lit.dc-colour-green {
+    fill: #52d669;
+}
+
+.electrolab-svg .electrolab-body.dc-led-lit.dc-colour-blue {
+    fill: #5aa2ff;
+}
+
+.electrolab-svg .electrolab-body.dc-led-lit.dc-colour-white {
+    fill: #f4f4f4;
+}
+
+.electrolab-svg .electrolab-body.dc-led-lit.dc-colour-infrared {
+    fill: #a8506a;
+}
+
 .electrolab-svg .electrolab-body.dc-meter {
     fill: rgba(15, 108, 191, 0.14);
 }

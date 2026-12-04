@@ -35,6 +35,9 @@ export const FAULT_PINS = {
     FUSE: ['a', 'b'],
     SWITCH: ['a', 'b'],
     LED: ['a', 'k'],
+    LDR: ['a', 'b'],
+    PHOTODIODE: ['a', 'k'],
+    PHOTOTRANSISTOR: ['c', 'e'],
     SCR: ['a', 'k', 'g'],
     TRIAC: ['mt1', 'mt2', 'g'],
     DIAC: ['a', 'b'],
@@ -115,7 +118,9 @@ export function faultValid(node) {
 
 // Two-terminal parts: an open fault turns them into an open switch, so the terminals stay connected to the board and a
 // meter wired to them still reads the voltage across the broken part. The second pin of a diode is called k, of a switch b.
-const TWO_TERMINAL = ['RESISTOR', 'LAMP', 'FUSE', 'SWITCH', 'LED', 'CAPACITOR', 'INDUCTOR', 'DIODE', 'SCHOTTKY', 'ZENER', 'DIAC'];
+const TWO_TERMINAL = ['RESISTOR', 'LAMP', 'FUSE', 'SWITCH', 'LED', 'CAPACITOR', 'INDUCTOR', 'DIODE', 'SCHOTTKY',
+    'ZENER', 'DIAC', 'LDR',
+    'PHOTODIODE'];
 
 /**
  * Apply the faults of the nodes to a circuit.

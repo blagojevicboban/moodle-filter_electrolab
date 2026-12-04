@@ -464,3 +464,27 @@ as the LEDs and fuses.
 - AC analysis reports `nonlinear_ac`. An ohmmeter treats the parts as blocking.
 - Result `thyristors[ID] = {state: on|off, ia, ig, vak}`; `voltages` and `currents` are the main path (triac: mt2 to mt1).
 - Golden corpus: tests/fixtures/golden-thy.
+
+## 19. Optoelectronic parts
+
+The illuminance `lux` (0 to 10000 lx) is a property of each part that a student may change, like the position of a
+potentiometer.
+
+| Type | Pins | Properties (defaults) |
+| --- | --- | --- |
+| `LDR` | `a`, `b` | `r10` 10 kΩ, `gamma` 0.7, `rdark` 1 MΩ, `lux` 100 |
+| `PHOTODIODE` | `a`, `k` | `is` 2 nA, `n` 1.5, `temp` 27, `maxCurrent` 0.1 A, `s` 70 nA/lx, `lux` 100 |
+| `PHOTOTRANSISTOR` | `c`, `e` | `is`, `bf` 400, `br`, `va`, `temp`, `s` 5 nA/lx (base), `lux` 100 |
+| `OPTOCOUPLER` | `a`, `k`, `c`, `e` | `vf` 1.2, `rOn` 15, `maxCurrent` 50 mA, `ctr` 1, `is`, `bf` 300, `br`, `va`, `temp` |
+
+- LDR: R = r10 (lux / 10)^-gamma, at most `rdark` (also at 0 lx), at least 0.1 Ω.
+- PHOTODIODE: the diode of section 4 plus the current s·lux from `k` to `a`; it works reverse biased and as a source.
+- Before an analysis (after the faults) the other three are replaced by ordinary parts. LDR: a `RESISTOR` with the same
+  id. PHOTOTRANSISTOR: an `NPN` with the same id and a current source `ID.ph` of s·lux from emitter to base.
+  OPTOCOUPLER: an `NPN` with the same id, an `LED` `ID.led` and a `CCCS` `ID.f` that drives ctr / bf times the LED current
+  into the base. The results of a transistor are those of the part; the LED side of an optocoupler reads as `ID.led`.
+- All grounds are one node. The side of an optocoupler without a ground symbol floats.
+- AC analysis of an optocoupler reports `nonlinear_ac` (it contains an LED).
+- Faults: `open` and `short` for LDR, photodiode and phototransistor.
+- LED colour models (inspector): red 1.8 V, yellow 2.0 V, green 2.1 V, blue 3.0 V, white 3.1 V, infrared 1.2 V.
+- Golden corpus: tests/fixtures/golden-opto.

@@ -42,7 +42,7 @@ function el(name, attrs, parent) {
  * Draw a diode, Schottky diode or Zener diode (anode left, cathode right).
  *
  * @param {Element} g node group
- * @param {string} type DIODE, SCHOTTKY or ZENER
+ * @param {string} type DIODE, SCHOTTKY, ZENER or PHOTODIODE
  * @param {boolean} hot true when the diode is over its rating
  */
 function drawDiode(g, type, hot) {
@@ -52,8 +52,52 @@ function drawDiode(g, type, hot) {
         DIODE: 'M55,8 V32',
         SCHOTTKY: 'M51,12 V8 H55 V32 H59 V28',
         ZENER: 'M59,10 L55,8 V32 L51,30',
+        PHOTODIODE: 'M55,8 V32',
     };
     el('path', {'d': bars[type], 'class': 'electrolab-dc-stroke'}, g);
+    if (type === 'PHOTODIODE') {
+        drawLight(g, 34, 0);
+    }
+}
+
+/**
+ * Two arrows of incident light, pointing down to the right.
+ *
+ * @param {Element} g node group
+ * @param {number} x left edge
+ * @param {number} y top edge
+ */
+function drawLight(g, x, y) {
+    const arrow = (dx) => `M${x + dx},${y} l8,8 m-5,0 h5 v-5`;
+    el('path', {'d': arrow(0) + ' ' + arrow(10), 'class': 'electrolab-dc-stroke', 'fill': 'none'}, g);
+}
+
+/**
+ * Draw a light dependent resistor, phototransistor or optocoupler.
+ *
+ * @param {Element} g node group
+ * @param {string} type LDR, PHOTOTRANSISTOR or OPTOCOUPLER
+ * @param {boolean} lit true when the LED of an optocoupler conducts
+ */
+export function drawOptoSymbol(g, type, lit) {
+    const stroke = (d) => el('path', {'d': d, 'class': 'electrolab-dc-stroke', 'fill': 'none'}, g);
+    if (type === 'LDR') {
+        stroke('M0,20 H14 M66,20 H80');
+        el('rect', {'x': 14, 'y': 12, 'width': 52, 'height': 18, 'rx': 2, 'class': 'electrolab-body'}, g);
+        drawLight(g, 22, 0);
+    } else if (type === 'PHOTOTRANSISTOR') {
+        el('circle', {'cx': 32, 'cy': 40, 'r': 22, 'class': 'electrolab-body'}, g);
+        stroke('M24,26 V54 M24,34 L40,22 V0 M24,46 L40,58 V80 M40,58 l-8,-1 m8,1 l-3,-8');
+        drawLight(g, 0, 18);
+    } else {
+        el('rect', {'x': 8, 'y': 6, 'width': 64, 'height': 68, 'rx': 4, 'class': 'electrolab-body'}, g);
+        stroke('M0,20 H20 V32 M0,60 H20 V48 M12,32 H28 L20,48 Z M12,48 H28');
+        stroke('M32,36 h10 m-4,-3 l4,3 l-4,3 M32,46 h10 m-4,-3 l4,3 l-4,3');
+        stroke('M50,28 V52 M50,34 L60,26 V20 H80 M50,46 L60,54 V60 H80 M60,54 l-7,-1 m7,1 l-2,-7');
+        if (lit) {
+            el('circle', {'cx': 20, 'cy': 40, 'r': 3, 'class': 'electrolab-body dc-led-lit'}, g);
+        }
+    }
 }
 
 /**

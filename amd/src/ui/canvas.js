@@ -27,9 +27,10 @@ import {routeDc, pinDirection, dcNets} from './dcroute';
 import {TYPES, propsOf} from '../engine/dc';
 import {SEMI_TYPES} from '../engine/semi';
 import {THY_TYPES} from '../engine/thyristor';
+import {OPTO_TYPES, LED_MODELS, ldrResistance} from '../engine/opto';
 import {resistanceAt, inductanceOf} from '../engine/parts';
 import {
-    drawSemiSymbol, drawReactiveSymbol, drawOpampSymbol, drawRegulatorSymbol, drawThyristorSymbol, formatSI,
+    drawSemiSymbol, drawReactiveSymbol, drawOpampSymbol, drawRegulatorSymbol, drawThyristorSymbol, drawOptoSymbol, formatSI,
 } from './symbols';
 import {t} from './strings';
 
@@ -469,6 +470,8 @@ export class Canvas {
             this.drawSemi(g, node, w, h, res);
         } else if (THY_TYPES.includes(node.type)) {
             this.drawThyristor(g, node, h, res);
+        } else if (OPTO_TYPES.includes(node.type)) {
+            this.drawOpto(g, node, h, res);
         } else if (['CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE'].includes(node.type)) {
             this.drawReactive(g, node, h);
         } else if (methods[node.type]) {
@@ -530,6 +533,28 @@ export class Canvas {
     }
 
     /**
+     * Draw a light dependent resistor, phototransistor or optocoupler with its light or current.
+     *
+     * @param {Element} g node group
+     * @param {object} node circuit node
+     * @param {number} h height
+     * @param {object|null} res solver result when its status is ok
+     */
+    drawOpto(g, node, h, res) {
+        const p = propsOf(node);
+        const led = res && res.leds ? res.leds[node.id + '.led'] : null;
+        drawOptoSymbol(g, node.type, !!(led && led.on));
+        const info = res && res.semis ? res.semis[node.id] : null;
+        if (node.type === 'LDR') {
+            this.text(g, 40, h + 12, Number(p.lux) + ' lx \u00b7 ' + formatOhms(ldrResistance(p)), 'electrolab-dc-readout');
+        } else {
+            const light = node.type === 'PHOTOTRANSISTOR' ? Number(p.lux) + ' lx' : '';
+            const current = info ? 'Ic ' + formatAmps(info.ic) : '';
+            this.text(g, 40, h + 12, [light, current].filter((s) => s).join(' \u00b7 '), 'electrolab-dc-readout');
+        }
+    }
+
+    /**
      * Draw a diode or transistor with its readings.
      *
      * @param {Element} g node group
@@ -544,7 +569,7 @@ export class Canvas {
         if (!info) {
             return;
         }
-        const cx = node.type === 'DIODE' || node.type === 'SCHOTTKY' || node.type === 'ZENER' ? w / 2 : 30;
+        const cx = ['DIODE', 'SCHOTTKY', 'ZENER', 'PHOTODIODE'].includes(node.type) ? w / 2 : 30;
         if (info.ic !== undefined) {
             this.text(g, cx, h + 12, 'Ic ' + formatAmps(info.ic), 'electrolab-dc-readout');
             this.text(g, cx, h + 25, t('region_' + info.region), 'electrolab-dc-readout');
@@ -825,7 +850,8 @@ export class Canvas {
         } else if (info.lit) {
             cls = 'dc-led-lit';
         }
-        svgEl('circle', {'cx': 30, 'cy': 20, 'r': 16, 'class': 'electrolab-body ' + cls}, g);
+        const model = node.props && LED_MODELS[node.props.model] ? ' dc-colour-' + node.props.model : '';
+        svgEl('circle', {'cx': 30, 'cy': 20, 'r': 16, 'class': 'electrolab-body ' + cls + model}, g);
         svgEl('path', {'d': `M0,20 H20 M40,20 H${w} M20,11 L36,20 L20,29 Z M36,11 V29`, 'class': 'electrolab-dc-stroke'}, g);
         if (ok) {
             this.text(g, 30, h + 12, formatAmps(this.result.currents[node.id] || 0), 'electrolab-dc-readout');

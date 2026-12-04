@@ -38,6 +38,7 @@ import {downloadSvg, downloadPng} from './exporter';
 import {validateCircuit, solveCircuit, TYPES, pinsOf, propsOf} from '../engine/dc';
 import {SEMI_TYPES, SEMI_DEFAULTS, SEMI_RANGES, SEMI_MODELS} from '../engine/semi';
 import {THY_TYPES, THY_DEFAULTS, THY_RANGES, THY_MODELS} from '../engine/thyristor';
+import {OPTO_TYPES, OPTO_DEFAULTS, OPTO_RANGES, OPTO_MODELS, LED_MODELS} from '../engine/opto';
 import {THREE_TYPES, THREE_DEFAULTS, THREE_RANGES} from '../engine/three';
 import {OPAMP_TYPES, OPAMP_DEFAULTS, OPAMP_RANGES} from '../engine/opamp';
 import {REGULATOR_DEFAULTS, REGULATOR_RANGES, REGULATOR_MODELS} from '../engine/regulator';
@@ -104,6 +105,10 @@ const DEFAULTS = {
     SCR: {label: 'T', props: Object.assign({model: 'C106D'}, THY_DEFAULTS.SCR, THY_MODELS.SCR.C106D)},
     TRIAC: {label: 'TR', props: Object.assign({model: 'BT136'}, THY_DEFAULTS.TRIAC, THY_MODELS.TRIAC.BT136)},
     DIAC: {label: 'DI', props: Object.assign({model: 'DB3'}, THY_DEFAULTS.DIAC)},
+    PHOTODIODE: {label: 'PD', props: Object.assign({model: 'BPW34'}, SEMI_DEFAULTS.PHOTODIODE)},
+    LDR: {label: 'LDR', props: Object.assign({model: 'GL5528'}, OPTO_DEFAULTS.LDR)},
+    PHOTOTRANSISTOR: {label: 'PT', props: Object.assign({model: 'SFH309'}, OPTO_DEFAULTS.PHOTOTRANSISTOR)},
+    OPTOCOUPLER: {label: 'OK', props: Object.assign({model: 'PC817'}, OPTO_DEFAULTS.OPTOCOUPLER)},
 };
 
 // Properties shown in the inspector of the semiconductor parts, in this order.
@@ -117,11 +122,12 @@ const SEMI_FIELDS = {
     PMOS: ['vth', 'k', 'lambda'],
     NJFET: ['idss', 'vp', 'lambda', 'is'],
     PJFET: ['idss', 'vp', 'lambda', 'is'],
+    PHOTODIODE: ['lux', 's', 'maxCurrent', 'temp', 'is', 'n'],
 };
 const SEMI_FIELD_STRINGS = {
     maxCurrent: 'prop_max_current', temp: 'prop_temp', is: 'prop_is', n: 'prop_n', vz: 'prop_vz', izt: 'prop_izt',
     maxPower: 'prop_max_power', bf: 'prop_bf', br: 'prop_br', va: 'prop_va', vth: 'prop_vth', k: 'prop_k',
-    lambda: 'prop_lambda', idss: 'prop_idss', vp: 'prop_vp',
+    lambda: 'prop_lambda', idss: 'prop_idss', vp: 'prop_vp', lux: 'prop_lux', s: 'prop_sensitivity',
 };
 
 // Number fields of the properties panel: property key, label string, bounds and step.
@@ -193,6 +199,20 @@ THY_TYPES.forEach((type) => {
     }));
 });
 
+const OPTO_FIELDS = {
+    LDR: ['lux', 'r10', 'gamma', 'rdark'],
+    PHOTOTRANSISTOR: ['lux', 's', 'bf', 'br', 'va', 'temp', 'is'],
+    OPTOCOUPLER: ['ctr', 'vf', 'rOn', 'maxCurrent', 'bf', 'br', 'va', 'temp', 'is'],
+};
+const OPTO_FIELD_STRINGS = Object.assign({}, SEMI_FIELD_STRINGS, {
+    r10: 'prop_r10', gamma: 'prop_gamma', rdark: 'prop_rdark', ctr: 'prop_ctr', vf: 'prop_vf', rOn: 'prop_ron',
+});
+OPTO_TYPES.forEach((type) => {
+    FIELDS[type] = OPTO_FIELDS[type].map((key) => ({
+        key, str: OPTO_FIELD_STRINGS[key], min: OPTO_RANGES[type][key][0], max: OPTO_RANGES[type][key][1], step: 'any',
+    }));
+});
+
 const REGULATOR_FIELD_STRINGS = {vout: 'prop_vout', vdrop: 'prop_vdrop', iq: 'prop_iq', ilim: 'prop_ilim'};
 FIELDS.REGULATOR = Object.keys(REGULATOR_RANGES.REGULATOR).map((key) => ({
     key, str: REGULATOR_FIELD_STRINGS[key], min: REGULATOR_RANGES.REGULATOR[key][0], max: REGULATOR_RANGES.REGULATOR[key][1],
@@ -220,10 +240,10 @@ Object.keys(EXTRA_RANGES).forEach((type) => {
 });
 
 // Parts with ready models: the model list and the properties a custom model starts from.
-const MODELS = Object.assign({}, SEMI_MODELS, REGULATOR_MODELS, RESISTOR_MODELS, THY_MODELS);
+const MODELS = Object.assign({}, SEMI_MODELS, REGULATOR_MODELS, RESISTOR_MODELS, THY_MODELS, OPTO_MODELS, {LED: LED_MODELS});
 // Resistor materials only set the temperature law, so another resistance or temperature keeps the chosen material.
 const keepsModel = (type, key) => type === 'RESISTOR' && key !== 'alpha' && key !== 'beta';
-const MODEL_DEFAULTS = Object.assign({}, SEMI_DEFAULTS, REGULATOR_DEFAULTS);
+const MODEL_DEFAULTS = Object.assign({}, SEMI_DEFAULTS, REGULATOR_DEFAULTS, OPTO_DEFAULTS);
 
 // MOSFET models that are power parts of the vertical (VMOS) kind.
 const POWER_MOS = ['IRF540', 'IRF9540'];
@@ -235,6 +255,9 @@ const POWER_MOS = ['IRF540', 'IRF9540'];
  * @returns {string}
  */
 function modelLabel(model) {
+    if (LED_MODELS[model]) {
+        return t('led_' + model);
+    }
     return POWER_MOS.includes(model) ? model + ' ' + t('model_power') : model;
 }
 
