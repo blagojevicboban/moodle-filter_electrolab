@@ -26,6 +26,7 @@ import {validateCircuit, prepare, propsOf, biasPoint, expandCircuit} from './dc'
 import {opampGain, opampPole} from './opamp';
 import {REG_ON, REG_DROPOUT} from './regulator';
 import {isTransformer, windingPins, windingProps} from './parts';
+import {DEPENDENT_PINS, DEPENDENT_BRANCH_PINS, stampDependent, dependentCurrent} from './dependent';
 
 export const MAX_POINTS = 2000;
 export const F_MIN = 0.001;
@@ -49,7 +50,7 @@ const SOURCES = ['VOLTAGE_SOURCE', 'WAVE_SOURCE', 'BATTERY'];
 const BRANCH_PINS = {
     VOLTAGE_SOURCE: ['p', 'n'], WAVE_SOURCE: ['p', 'n'], AMMETER: ['p', 'n'], WATTMETER: ['ip', 'in'],
     INDUCTOR: ['a', 'b'], TRANSFORMER: ['p1', 'p2'], OPAMP: ['out', null], REGULATOR: ['in', 'out'],
-    BATTERY: ['p', 'n'], AUTOTRANSFORMER: ['a', 'tap'],
+    BATTERY: ['p', 'n'], AUTOTRANSFORMER: ['a', 'tap'], ...DEPENDENT_BRANCH_PINS,
 };
 
 /**
@@ -309,6 +310,7 @@ function solveAt(circuit, setup, freq, bias) {
     for (let i = 0; i < netCount; i++) {
         are[i][i] += GMIN;
     }
+    circuit.nodes.filter((n) => n.type === 'VCCS').forEach((n) => stampDependent(are, pinNet, n, propsOf(n)));
     circuit.nodes.forEach((node) => {
         const p = propsOf(node);
         switch (node.type) {
@@ -409,6 +411,7 @@ function solveAt(circuit, setup, freq, bias) {
         const nn = net(node, pinN);
         coupleNets(np, nn, row);
         voltageRow(row, np, nn, 1);
+        stampDependent(are, pinNet, node, p, row);
         if (node.type === 'BATTERY') {
             // Small signal: the EMF is constant, only the internal resistance remains.
             are[row][row] -= p.rint;
@@ -500,6 +503,11 @@ function readAll(circuit, setup, freq, sol) {
         } else if (SOURCES.includes(node.type)) {
             v = vOf('p', 'n');
             i = [-branch[0][0], -branch[0][1]];
+        } else if (DEPENDENT_PINS[node.type]) {
+            v = vOf('p', 'n');
+            const control = vOf('cp', 'cn');
+            const own = branch ? branch[0] : [0, 0];
+            i = [0, 1].map((part) => dependentCurrent(node, p, control[part], own[part]));
         } else if (isTransformer(node)) {
             const [p1, p2, s1, s2] = windingPins(node);
             v = vOf(p1, p2);

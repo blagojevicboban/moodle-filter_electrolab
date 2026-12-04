@@ -40,6 +40,9 @@ import {
     PART_TYPES, PART_PINS, PART_DEFAULTS, PART_RANGES, EXTRA_DEFAULTS, EXTRA_RANGES, derivedOk, applyDerived, isTransformer,
     windingPins, windingProps,
 } from './parts';
+import {
+    DEPENDENT_TYPES, DEPENDENT_PINS, DEPENDENT_DEFAULTS, DEPENDENT_RANGES, DEPENDENT_BRANCH_PINS, stampDependent, dependentCurrent,
+} from './dependent';
 import {applyFaults, faultValid} from './faults';
 
 const SCHEMA = 'electrolab-v1';
@@ -64,7 +67,7 @@ export const TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'GROUND', 'RESISTOR', 'POTENTIOMETER', 'SWITCH', 'SWITCH_SPDT', 'LAMP',
     'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', 'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE',
     'SWITCH_TIMED', 'TRANSFORMER', ...OPAMP_TYPES, ...REGULATOR_TYPES, ...SEMI_TYPES,
-    ...PART_TYPES, ...THREE_TYPES,
+    ...PART_TYPES, ...DEPENDENT_TYPES, ...THREE_TYPES,
 ];
 
 // Parts that carry a measured or source current through a branch row of the MNA matrix.
@@ -77,12 +80,14 @@ const BRANCH_PINS = {
     OPAMP: ['out', null],
     REGULATOR: ['in', 'out'],
     BATTERY: ['p', 'n'],
+    ...DEPENDENT_BRANCH_PINS,
 };
 
 // Parts whose power is the product of their voltage and current readings.
 const POWER_TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'RESISTOR', 'SWITCH', 'SWITCH_SPDT', 'LAMP', 'FUSE', 'LED', 'WATTMETER',
     'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE', 'SWITCH_TIMED', 'OPAMP', 'BATTERY',
+    ...DEPENDENT_TYPES,
 ];
 
 const PINS = {
@@ -110,6 +115,7 @@ const PINS = {
     ...SEMI_PINS,
     ...THREE_PINS,
     ...PART_PINS,
+    ...DEPENDENT_PINS,
 };
 
 /**
@@ -142,6 +148,7 @@ const DEFAULT_PROPS = {
     ...SEMI_DEFAULTS,
     ...THREE_DEFAULTS,
     ...PART_DEFAULTS,
+    ...DEPENDENT_DEFAULTS,
 };
 
 // Allowed range [min, max] of every numeric property; switch positions must be 0 or 1.
@@ -165,6 +172,7 @@ const RANGES = {
     ...SEMI_RANGES,
     ...THREE_RANGES,
     ...PART_RANGES,
+    ...DEPENDENT_RANGES,
 };
 const SWITCH_PROPS = {SWITCH: 'closed', SWITCH_SPDT: 'pos', SWITCH_TIMED: 'closed', TRANSFORMER: 'ideal', AUTOTRANSFORMER: 'ideal'};
 const WAVE_SHAPES = ['sine', 'square', 'triangle', 'pulse'];
@@ -812,6 +820,9 @@ function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = nul
     const ctx = {a, b, pinNet, leds, fuses, nl, tran, zero: probe !== null};
     for (const node of circuit.nodes) {
         stampNode(ctx, node);
+        if (node.type === 'VCCS') {
+            stampDependent(a, pinNet, node, propsOf(node));
+        }
     }
     branches.forEach((node, idx) => {
         const row = netCount + idx;
@@ -843,6 +854,7 @@ function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = nul
             // The terminal voltage is the EMF minus the drop on the internal resistance.
             a[row][row] -= propsOf(node).rint;
         }
+        stampDependent(a, pinNet, node, propsOf(node), row);
     });
     if (probe) {
         stampCurrent(b, probe.p, probe.n, 1);
@@ -1052,6 +1064,22 @@ function readSwitching(ctx, node, vOf) {
 }
 
 /**
+ * Readings of a dependent source: output voltage and current.
+ *
+ * @param {object} node circuit node
+ * @param {object} p its properties
+ * @param {Function} vOf voltage between two named pins of the node
+ * @param {number|undefined} branch current of its branch row
+ * @returns {{v: number, i: number}|null} readings, or null for another part
+ */
+function readDependent(node, p, vOf, branch) {
+    if (!DEPENDENT_PINS[node.type]) {
+        return null;
+    }
+    return {v: round6(vOf('p', 'n')), i: round9(dependentCurrent(node, p, vOf('cp', 'cn'), branch))};
+}
+
+/**
  * Voltage, current and special results of one part from a converged solution.
  *
  * @param {object} ctx {pinNet, sol, branchIdx, leds, fuses}
@@ -1096,7 +1124,8 @@ function readPart(ctx, node) {
             return {v: round6(vOf('a', 'b')), i: iaw, power: round6(round6(vaw * iaw) + round6(vwb * iwb)), wiper: iwb};
         }
         default:
-            return readSwitching(ctx, node, vOf) || (SEMI_TYPES.includes(node.type) ? readSemi(node, vOf) : null);
+            return readSwitching(ctx, node, vOf) || (SEMI_TYPES.includes(node.type) ? readSemi(node, vOf) :
+                readDependent(node, p, vOf, sol[branchIdx.get(node.id)]));
     }
 }
 

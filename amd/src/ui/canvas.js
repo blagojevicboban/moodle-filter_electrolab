@@ -454,6 +454,9 @@ export class Canvas {
             TRANSFORMER: 'drawTransformer',
             AUTOTRANSFORMER: 'drawAutotransformer',
             BATTERY: 'drawBattery',
+            VCVS: 'drawDependent',
+            VCCS: 'drawDependent',
+            CCCS: 'drawDependent',
             OPAMP: 'drawOpamp',
             REGULATOR: 'drawRegulator',
             THREE_PHASE_SOURCE: 'drawThreeSource',
@@ -701,6 +704,31 @@ export class Canvas {
         svgEl('rect', {'x': 8, 'y': 4, 'width': 44, 'height': 32, 'fill': 'transparent'}, g);
         this.text(g, 16, 14, '+', 'electrolab-dc-sign');
         this.text(g, 30, h + 12, formatSI(p.emf, 'V') + ', ' + formatOhms(p.rint), 'electrolab-dc-readout');
+    }
+
+    /**
+     * Draw a dependent source: the control terminals on the left (joined for a current control) and a diamond on the
+     * right with a plus sign for a voltage output or an arrow from p to n for a current output.
+     *
+     * @param {object} c drawing context {g, node, h, p, stroke}
+     */
+    drawDependent(c) {
+        const {g, node, h, p, stroke} = c;
+        const voltage = node.type === 'VCVS';
+        stroke(node.type === 'CCCS' ? 'M0,20 H16 V60 H0 M11,36 L16,44 L21,36' : 'M0,20 H12 M0,60 H12');
+        stroke('M80,20 H56 V24 M80,60 H56 V56');
+        svgEl('path', {'d': 'M56,24 L72,40 L56,56 L40,40 Z', 'class': 'electrolab-body'}, g);
+        if (voltage) {
+            this.text(g, 56, 37, '+', 'electrolab-dc-sign');
+            this.text(g, 56, 52, '\u2212', 'electrolab-dc-sign');
+        } else {
+            stroke('M56,31 V49 M52,44 L56,49 L60,44');
+        }
+        svgEl('rect', {'x': 8, 'y': 8, 'width': 64, 'height': 64, 'fill': 'transparent'}, g);
+        const values = {VCVS: () => 'A = ' + Number(p.gain), CCCS: () => 'β = ' + Number(p.beta),
+            VCCS: () => 'gm = ' + formatSI(p.gm, 'S')};
+        const value = values[node.type]();
+        this.text(g, 40, h + 12, value, 'electrolab-dc-readout');
     }
 
     /**
