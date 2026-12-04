@@ -39,6 +39,9 @@ const NONLINEAR = ['LED'];
 const BIASED = ['DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS', 'OPAMP', 'REGULATOR'];
 // Line pairs of the line voltages of a three-phase part.
 const SIDES_AB = [['a', 'b'], ['b', 'c'], ['c', 'a']];
+// Parts read as the voltage across a pin pair and the current of their branch row.
+const BRANCH_READINGS = {INDUCTOR: ['a', 'b'], AMMETER: ['p', 'n'], WATTMETER: ['vp', 'vn'], REGULATOR: ['out', 'gnd']};
+
 // Parts that carry a branch current row, with the pins of their first current.
 const BRANCH_PINS = {
     VOLTAGE_SOURCE: ['p', 'n'], WAVE_SOURCE: ['p', 'n'], AMMETER: ['p', 'n'], WATTMETER: ['ip', 'in'],
@@ -483,6 +486,10 @@ function readAll(circuit, setup, freq, sol) {
         let v = null;
         let i = null;
         const branch = sol.cur.get(node.id);
+        if (BRANCH_READINGS[node.type]) {
+            v = vOf(...BRANCH_READINGS[node.type]);
+            i = branch[0];
+        }
         switch (node.type) {
             case 'RESISTOR':
             case 'LAMP':
@@ -498,30 +505,14 @@ function readAll(circuit, setup, freq, sol) {
                 v = vOf('a', 'b');
                 i = mul([0, w * p.capacitance], v);
                 break;
-            case 'INDUCTOR':
-                v = vOf('a', 'b');
-                i = branch[0];
-                break;
             case 'VOLTAGE_SOURCE':
             case 'WAVE_SOURCE':
                 v = vOf('p', 'n');
                 i = [-branch[0][0], -branch[0][1]];
                 break;
-            case 'AMMETER':
-                v = vOf('p', 'n');
-                i = branch[0];
-                break;
             case 'VOLTMETER':
                 v = vOf('p', 'n');
                 i = [0, 0];
-                break;
-            case 'WATTMETER':
-                v = vOf('vp', 'vn');
-                i = branch[0];
-                break;
-            case 'REGULATOR':
-                v = vOf('out', 'gnd');
-                i = branch[0];
                 break;
             case 'SWITCH':
             case 'SWITCH_TIMED':
@@ -536,7 +527,10 @@ function readAll(circuit, setup, freq, sol) {
                 out.currents[node.id + ':s'] = phasor(...branch[1]);
                 break;
             default:
-                return;
+                if (!v) {
+                    return;
+                }
+                break;
         }
         out.voltages[node.id] = phasor(v[0], v[1]);
         out.currents[node.id] = phasor(i[0], i[1]);

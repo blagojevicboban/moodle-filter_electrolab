@@ -1234,6 +1234,60 @@ function opampStable(circuit, setup, states, node) {
 }
 
 /**
+ * Update the state of one regulator from a solution.
+ *
+ * @param {string} id node id
+ * @param {object} p properties with defaults applied
+ * @param {function} vOf voltage between two pins of the node
+ * @param {number} current output current of the present solution
+ * @param {Map<string, number>} regs state of each regulator, mutated
+ * @returns {boolean} whether the state changed
+ */
+function updateRegulator(id, p, vOf, current, regs) {
+    const s = regulatorSign(p);
+    const next = regulatorNextState(p, regs.get(id), s * vOf('in', 'gnd'), s * vOf('out', 'gnd'), s * current);
+    if (next === regs.get(id)) {
+        return false;
+    }
+    regs.set(id, next);
+    return true;
+}
+
+/**
+ * Update the state of one op-amp from a solution.
+ *
+ * @param {object} circuit validated DC circuit
+ * @param {object} setup result of prepare()
+ * @param {number[]} sol solution vector
+ * @param {object} states element states, the op-amp map is mutated
+ * @param {object} node the op-amp
+ * @returns {boolean} whether the state changed
+ */
+function updateOpamp(circuit, setup, sol, states, node) {
+    const {ops} = states;
+    const tran = states.tran || null;
+    const v = (pin) => netVoltage(sol, setup.pinNet.get(node.id + ':' + pin));
+    const vd = v('inp') - v('inn');
+    const was = ops.get(node.id);
+    let next = opampNextState(propsOf(node), was, vd, v('out'), tran, tran ? tran.op.get(node.id) : 0);
+    if (was === 0 && !opampStable(circuit, setup, states, node)) {
+        // A linear solution with net positive feedback exists on paper but is not stable: the output goes to a rail.
+        next = vd >= 0 ? 1 : -1;
+    } else if (was !== 0 && next === 0) {
+        // A rail that is not consistent: the linear region is the next guess unless it is unstable (positive
+        // feedback), then the other rail is.
+        ops.set(node.id, 0);
+        next = opampStable(circuit, setup, states, node) ? 0 : -was;
+        ops.set(node.id, was);
+    }
+    if (next === ops.get(node.id)) {
+        return false;
+    }
+    ops.set(node.id, next);
+    return true;
+}
+
+/**
  * Update the LED, fuse and op-amp states from a solution.
  *
  * @param {object} circuit validated DC circuit
@@ -1244,8 +1298,7 @@ function opampStable(circuit, setup, states, node) {
  */
 function updateStates(circuit, setup, sol, states) {
     const {pinNet} = setup;
-    const {leds, fuses, ops} = states;
-    const tran = states.tran || null;
+    const {leds, fuses} = states;
     let changed = false;
     for (const node of circuit.nodes) {
         const p = propsOf(node);
@@ -1261,32 +1314,9 @@ function updateStates(circuit, setup, sol, states) {
                 changed = true;
             }
         } else if (node.type === 'OPAMP') {
-            const vd = vOf('inp', 'inn');
-            const was = ops.get(node.id);
-            let next = opampNextState(p, was, vd, netVoltage(sol, pinNet.get(node.id + ':out')),
-                tran, tran ? tran.op.get(node.id) : 0);
-            if (was === 0 && !opampStable(circuit, setup, states, node)) {
-                // A linear solution with net positive feedback exists on paper but is not stable: the output goes to a rail.
-                next = vd >= 0 ? 1 : -1;
-            } else if (was !== 0 && next === 0) {
-                // A rail that is not consistent: the linear region is the next guess unless it is unstable (positive
-                // feedback), then the other rail is.
-                ops.set(node.id, 0);
-                next = opampStable(circuit, setup, states, node) ? 0 : -was;
-                ops.set(node.id, was);
-            }
-            if (next !== ops.get(node.id)) {
-                ops.set(node.id, next);
-                changed = true;
-            }
+            changed = updateOpamp(circuit, setup, sol, states, node) || changed;
         } else if (node.type === 'REGULATOR') {
-            const s = regulatorSign(p);
-            const next = regulatorNextState(p, states.regs.get(node.id), s * vOf('in', 'gnd'), s * vOf('out', 'gnd'),
-                s * sol[setup.branchIdx.get(node.id)]);
-            if (next !== states.regs.get(node.id)) {
-                states.regs.set(node.id, next);
-                changed = true;
-            }
+            changed = updateRegulator(node.id, p, vOf, sol[setup.branchIdx.get(node.id)], states.regs) || changed;
         } else if (node.type === 'FUSE' && !fuses.get(node.id)) {
             if (Math.abs(vOf('a', 'b') / R_SWITCH_CLOSED) > p.ratedCurrent * (1 + FUSE_EPS)) {
                 fuses.set(node.id, true);
