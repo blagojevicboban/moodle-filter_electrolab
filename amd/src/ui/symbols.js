@@ -92,6 +92,19 @@ function drawMosfet(g, pmos) {
 }
 
 /**
+ * Draw a junction field-effect transistor (gate left, drain top right, source bottom right). The gate arrow points to
+ * the channel of an N-channel part and away from it for a P-channel one.
+ *
+ * @param {Element} g node group
+ * @param {boolean} pjfet true for PJFET
+ */
+function drawJfet(g, pjfet) {
+    el('circle', {'cx': 28, 'cy': 40, 'r': 25, 'class': 'electrolab-body'}, g);
+    el('path', {'d': 'M0,40 H26 M26,22 V58 M26,28 H40 V0 M26,52 H40 V80', 'class': 'electrolab-dc-stroke'}, g);
+    el('polygon', {'points': pjfet ? '11,40 19,36 19,44' : '25,40 17,36 17,44', 'class': 'electrolab-dc-solid'}, g);
+}
+
+/**
  * Draw an operational amplifier: a triangle with the inverting input (minus) on top and the non-inverting input
  * (plus) below, pointing to the output.
  *
@@ -128,6 +141,8 @@ export function drawSemiSymbol(g, type, hot) {
         drawBjt(g, type === 'PNP');
     } else if (type === 'NMOS' || type === 'PMOS') {
         drawMosfet(g, type === 'PMOS');
+    } else if (type === 'NJFET' || type === 'PJFET') {
+        drawJfet(g, type === 'PJFET');
     } else {
         drawDiode(g, type, hot);
     }

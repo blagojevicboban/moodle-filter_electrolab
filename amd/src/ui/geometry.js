@@ -49,6 +49,8 @@ const SIZES = {
     NPN: {w: 60, h: 80},
     PNP: {w: 60, h: 80},
     NMOS: {w: 60, h: 80},
+    NJFET: {w: 60, h: 80},
+    PJFET: {w: 60, h: 80},
     PMOS: {w: 60, h: 80},
     CAPACITOR: {w: 80, h: 40},
     INDUCTOR: {w: 80, h: 40},
@@ -84,6 +86,8 @@ const PIN_POSITIONS = {
     PNP: {b: {x: 0, y: 40}, c: {x: 40, y: 0}, e: {x: 40, y: 80}},
     NMOS: {g: {x: 0, y: 40}, d: {x: 40, y: 0}, s: {x: 40, y: 80}},
     PMOS: {g: {x: 0, y: 40}, d: {x: 40, y: 0}, s: {x: 40, y: 80}},
+    NJFET: {g: {x: 0, y: 40}, d: {x: 40, y: 0}, s: {x: 40, y: 80}},
+    PJFET: {g: {x: 0, y: 40}, d: {x: 40, y: 0}, s: {x: 40, y: 80}},
 };
 
 /**

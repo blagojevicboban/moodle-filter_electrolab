@@ -23,6 +23,7 @@
 
 import {
     SEMI_TYPES, SEMI_PINS, SEMI_DEFAULTS, SEMI_RANGES, diodeEval, diodeLimit, bjtEval, bjtLimit, bjtRegion, mosEval,
+    jfetEval, jfetLimit, TWO_JUNCTION_PINS,
     steplim,
 } from './semi';
 import {
@@ -143,6 +144,7 @@ const DEFAULT_PROPS = {
     WAVE_SOURCE: {shape: 0, amplitude: 5, offset: 0, frequency: 1000, duty: 0.5, phase: 0},
     SWITCH_TIMED: {closed: 0, t1: 0.001, t2: -1},
     TRANSFORMER: {l1: 0.1, ratio: 1, k: 0.99, ideal: 0},
+    OHMMETER: {mode: 0},
     ...OPAMP_DEFAULTS,
     ...REGULATOR_DEFAULTS,
     ...SEMI_DEFAULTS,
@@ -174,7 +176,9 @@ const RANGES = {
     ...PART_RANGES,
     ...DEPENDENT_RANGES,
 };
-const SWITCH_PROPS = {SWITCH: 'closed', SWITCH_SPDT: 'pos', SWITCH_TIMED: 'closed', TRANSFORMER: 'ideal', AUTOTRANSFORMER: 'ideal'};
+const SWITCH_PROPS = {
+    SWITCH: 'closed', SWITCH_SPDT: 'pos', SWITCH_TIMED: 'closed', TRANSFORMER: 'ideal', AUTOTRANSFORMER: 'ideal', OHMMETER: 'mode',
+};
 const WAVE_SHAPES = ['sine', 'square', 'triangle', 'pulse'];
 
 /**
@@ -515,13 +519,27 @@ function stampTerminal(ctx, row, terms, ieq) {
 }
 
 /**
- * Polarity of a transistor: +1 for NPN and NMOS, -1 for PNP and PMOS.
+ * Polarity of a transistor: +1 for NPN, NMOS and NJFET, -1 for PNP, PMOS and PJFET.
  *
  * @param {string} type part type
  * @returns {number}
  */
 function polarity(type) {
-    return type === 'PNP' || type === 'PMOS' ? -1 : 1;
+    return type === 'PNP' || type === 'PMOS' || type === 'PJFET' ? -1 : 1;
+}
+
+/**
+ * Currents and derivatives of a bipolar or junction field-effect transistor at its two junction voltages.
+ *
+ * @param {object} node NPN, PNP, NJFET or PJFET node
+ * @param {number[]} v junction voltages normalised to NPN / N-channel polarity
+ * @returns {object} result of bjtEval or jfetEval
+ */
+function twoJunctionEval(node, v) {
+    if (node.type === 'NPN' || node.type === 'PNP') {
+        return bjtEval(propsOf(node), v[0], v[1]);
+    }
+    return jfetEval(propsOf(node), polarity(node.type), v[0], v[1]);
 }
 
 /**
@@ -540,9 +558,10 @@ function stampSemi(ctx, node, net) {
         const ev = diodeEval(node.type, p, v[0]);
         stampConductance(a, net('a'), net('k'), ev.g);
         stampCurrent(b, net('a'), net('k'), -(ev.i - ev.g * v[0]));
-    } else if (node.type === 'NPN' || node.type === 'PNP') {
-        const ev = bjtEval(p, v[0], v[1]);
-        const [nb, nc, ne] = [net('b'), net('c'), net('e')];
+    } else if (TWO_JUNCTION_PINS[node.type]) {
+        // Names of the bipolar transistor: base, collector and emitter stand for gate, drain and source of a JFET.
+        const ev = twoJunctionEval(node, v);
+        const [nb, nc, ne] = TWO_JUNCTION_PINS[node.type].map(net);
         const be = {p: nb, n: ne};
         const bc = {p: nb, n: nc};
         const ieqC = s * (ev.ic - ev.dIcBe * v[0] - ev.dIcBc * v[1]);
@@ -937,6 +956,47 @@ function measureResistance(circuit, ctx, node) {
     return Math.abs(r) > OHM_OPEN ? null : Math.round(Math.max(0, r) * 1e3) / 1e3;
 }
 
+// The diode test of a multimeter: 3 V behind 2 kOhm; readings above 2.5 V show as open.
+const TEST_VOLTAGE = 3;
+const TEST_RESISTANCE = 2000;
+const TEST_LIMIT = 2.5;
+const SOURCE_ZERO = {
+    VOLTAGE_SOURCE: ['voltage'], CURRENT_SOURCE: ['current'], BATTERY: ['emf'], WAVE_SOURCE: ['amplitude', 'offset'],
+};
+
+/**
+ * Reading of an ohmmeter in diode test mode: every source is zeroed, a 3 V test source behind 2 kOhm is connected to the
+ * pins and the circuit is solved with its semiconductors.
+ *
+ * @param {object} circuit validated, expanded circuit
+ * @param {object} node OHMMETER node
+ * @returns {number|null} volts across the pins, or null (open) above 2.5 V and when the circuit cannot be solved
+ */
+function diodeTest(circuit, node) {
+    const zeroed = (n) => {
+        const off = Object.fromEntries((SOURCE_ZERO[n.type] || []).map((key) => [key, 0]));
+        return SOURCE_ZERO[n.type] ? {...n, props: {...(n.props || {}), ...off}} : n;
+    };
+    const source = node.id + '_test';
+    const resistor = node.id + '_testr';
+    const test = {
+        ...circuit,
+        nodes: circuit.nodes.map(zeroed).concat([
+            {id: source, type: 'CURRENT_SOURCE', props: {current: TEST_VOLTAGE / TEST_RESISTANCE}},
+            {id: resistor, type: 'RESISTOR', props: {resistance: TEST_RESISTANCE}},
+        ]),
+        wires: circuit.wires.concat([[source + ':p', 'p'], [source + ':n', 'n'], [resistor + ':a', 'p'], [resistor + ':b', 'n']]
+            .map(([from, pin], k) => ({id: source + 'w' + k, from, to: node.id + ':' + pin}))),
+    };
+    const setup = prepare(test);
+    const r = setup ? settle(test, setup, newStates(test)) : null;
+    if (!r || r.status !== 'ok') {
+        return null;
+    }
+    const v = netVoltage(r.sol, setup.pinNet.get(node.id + ':p')) - netVoltage(r.sol, setup.pinNet.get(node.id + ':n'));
+    return v > TEST_LIMIT ? null : Math.round(Math.max(0, v) * 1e3) / 1e3;
+}
+
 /**
  * Read voltage of a net from a solution vector (net 0 is ground = 0 V).
  *
@@ -984,6 +1044,17 @@ function readSemi(node, vOf) {
                 beta: ev.ib > 1e-12 ? Math.round(ev.ic / ev.ib * 1e3) / 1e3 : null,
                 region: bjtRegion(vbe, vbc),
             },
+        };
+    }
+    if (node.type === 'NJFET' || node.type === 'PJFET') {
+        const vgs = s * vOf('g', 's');
+        const vds = s * vOf('d', 's');
+        const ev = jfetEval(p, s, vgs, s * vOf('g', 'd'));
+        return {
+            v: round6(vds),
+            i: round9(ev.ic),
+            power: round9(vgs * ev.ib + vds * ev.ic),
+            semi: {id: round9(ev.ic), ig: round9(ev.ib), vgs: round6(vgs), vds: round6(vds), region: ev.region},
         };
     }
     if (node.type === 'NMOS' || node.type === 'PMOS') {
@@ -1218,7 +1289,9 @@ function collectResults(circuit, ctx) {
     for (const node of circuit.nodes) {
         if (node.type === 'OHMMETER') {
             if (!ctx.tran) {
-                out.resistances[node.id] = measureResistance(circuit, ctx, node);
+                // In diode test mode the reading is in volts.
+                out.resistances[node.id] = propsOf(node).mode === 1 ? diodeTest(circuit, node) :
+                    measureResistance(circuit, ctx, node);
             }
             continue;
         }
@@ -1388,8 +1461,9 @@ function updateStates(circuit, setup, sol, states) {
 function junctionVoltages(node, pinNet, sol) {
     const vOf = (pa, pb) => netVoltage(sol, pinNet.get(node.id + ':' + pa)) - netVoltage(sol, pinNet.get(node.id + ':' + pb));
     const s = polarity(node.type);
-    if (node.type === 'NPN' || node.type === 'PNP') {
-        return [s * vOf('b', 'e'), s * vOf('b', 'c')];
+    if (TWO_JUNCTION_PINS[node.type]) {
+        const [control, output, common] = TWO_JUNCTION_PINS[node.type];
+        return [s * vOf(control, common), s * vOf(control, output)];
     }
     if (node.type === 'NMOS' || node.type === 'PMOS') {
         return [s * vOf('g', 's'), s * vOf('d', 's')];
@@ -1409,6 +1483,9 @@ function limitJunctions(node, vnew, vold) {
     const p = propsOf(node);
     if (node.type === 'NPN' || node.type === 'PNP') {
         return bjtLimit(p, vnew, vold);
+    }
+    if (node.type === 'NJFET' || node.type === 'PJFET') {
+        return jfetLimit(p, vnew, vold);
     }
     if (node.type === 'NMOS' || node.type === 'PMOS') {
         return [steplim(vnew[0], vold[0]), steplim(vnew[1], vold[1])];
@@ -1542,8 +1619,8 @@ export function prepare(circuit, transient = false) {
 export function newStates(circuit) {
     const leds = new Map(circuit.nodes.filter((n) => n.type === 'LED').map((n) => [n.id, false]));
     const fuses = new Map(circuit.nodes.filter((n) => n.type === 'FUSE').map((n) => [n.id, false]));
-    const nl = new Map(circuit.nodes.filter((n) => SEMI_TYPES.includes(n.type)).map((n) => [n.id, n.type === 'NPN' ||
-        n.type === 'PNP' || n.type === 'NMOS' || n.type === 'PMOS' ? [0, 0] : [0]]));
+    const nl = new Map(circuit.nodes.filter((n) => SEMI_TYPES.includes(n.type)).map((n) => [n.id,
+        SEMI_PINS[n.type].length === 3 ? [0, 0] : [0]]));
     const ops = new Map(circuit.nodes.filter((n) => n.type === 'OPAMP').map((n) => [n.id, 0]));
     const regs = new Map(circuit.nodes.filter((n) => n.type === 'REGULATOR').map((n) => [n.id, REG_ON]));
     return {leds, fuses, nl, ops, regs};
@@ -1612,14 +1689,15 @@ export function collect(circuit, setup, states, sol) {
  */
 function smallSignalRows(node, v) {
     const p = propsOf(node);
-    if (node.type === 'NPN' || node.type === 'PNP') {
-        const ev = bjtEval(p, v[0], v[1]);
-        const be = {p: 'b', n: 'e'};
-        const bc = {p: 'b', n: 'c'};
+    if (TWO_JUNCTION_PINS[node.type]) {
+        const ev = twoJunctionEval(node, v);
+        const [control, output, common] = TWO_JUNCTION_PINS[node.type];
+        const be = {p: control, n: common};
+        const bc = {p: control, n: output};
         return [
-            {pin: 'c', terms: [{...be, g: ev.dIcBe}, {...bc, g: ev.dIcBc}]},
-            {pin: 'b', terms: [{...be, g: ev.dIbBe}, {...bc, g: ev.dIbBc}]},
-            {pin: 'e', terms: [{...be, g: -(ev.dIcBe + ev.dIbBe)}, {...bc, g: -(ev.dIcBc + ev.dIbBc)}]},
+            {pin: output, terms: [{...be, g: ev.dIcBe}, {...bc, g: ev.dIcBc}]},
+            {pin: control, terms: [{...be, g: ev.dIbBe}, {...bc, g: ev.dIbBc}]},
+            {pin: common, terms: [{...be, g: -(ev.dIcBe + ev.dIbBe)}, {...bc, g: -(ev.dIcBc + ev.dIbBc)}]},
         ];
     }
     if (node.type === 'NMOS' || node.type === 'PMOS') {
