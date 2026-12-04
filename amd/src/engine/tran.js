@@ -166,6 +166,7 @@ export function runTransient(input, opts) {
     };
     const states = {...newStates(circuit), ...(init.start ? {
         leds: init.start.leds, fuses: init.start.fuses, nl: init.start.nl, ops: init.start.ops, regs: init.start.regs,
+        thy: init.start.thy,
     } : {}), tran};
     const out = {...empty('ok'), dt: opts.dt, method: opts.method || 'be'};
     setup.pinNet.forEach((net, key) => {

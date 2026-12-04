@@ -37,6 +37,7 @@ import {fullscreenButton} from '../fullscreen';
 import {downloadSvg, downloadPng} from './exporter';
 import {validateCircuit, solveCircuit, TYPES, pinsOf, propsOf} from '../engine/dc';
 import {SEMI_TYPES, SEMI_DEFAULTS, SEMI_RANGES, SEMI_MODELS} from '../engine/semi';
+import {THY_TYPES, THY_DEFAULTS, THY_RANGES, THY_MODELS} from '../engine/thyristor';
 import {THREE_TYPES, THREE_DEFAULTS, THREE_RANGES} from '../engine/three';
 import {OPAMP_TYPES, OPAMP_DEFAULTS, OPAMP_RANGES} from '../engine/opamp';
 import {REGULATOR_DEFAULTS, REGULATOR_RANGES, REGULATOR_MODELS} from '../engine/regulator';
@@ -100,6 +101,9 @@ const DEFAULTS = {
     PMOS: {label: 'M', props: Object.assign({model: 'BS250'}, SEMI_DEFAULTS.PMOS, SEMI_MODELS.PMOS.BS250)},
     NJFET: {label: 'J', props: Object.assign({model: '2N5457'}, SEMI_DEFAULTS.NJFET, SEMI_MODELS.NJFET['2N5457'])},
     PJFET: {label: 'J', props: Object.assign({model: '2N5460'}, SEMI_DEFAULTS.PJFET, SEMI_MODELS.PJFET['2N5460'])},
+    SCR: {label: 'T', props: Object.assign({model: 'C106D'}, THY_DEFAULTS.SCR, THY_MODELS.SCR.C106D)},
+    TRIAC: {label: 'TR', props: Object.assign({model: 'BT136'}, THY_DEFAULTS.TRIAC, THY_MODELS.TRIAC.BT136)},
+    DIAC: {label: 'DI', props: Object.assign({model: 'DB3'}, THY_DEFAULTS.DIAC)},
 };
 
 // Properties shown in the inspector of the semiconductor parts, in this order.
@@ -179,6 +183,16 @@ SEMI_TYPES.forEach((type) => {
     }));
 });
 
+const THY_FIELD_STRINGS = {
+    igt: 'prop_igt', ih: 'prop_ih', vbo: 'prop_vbo', vt: 'prop_vt_on', ron: 'prop_ron', vgt: 'prop_vgt', rg: 'prop_rg',
+    dv: 'prop_dv',
+};
+THY_TYPES.forEach((type) => {
+    FIELDS[type] = Object.keys(THY_RANGES[type]).map((key) => ({
+        key, str: THY_FIELD_STRINGS[key], min: THY_RANGES[type][key][0], max: THY_RANGES[type][key][1], step: 'any',
+    }));
+});
+
 const REGULATOR_FIELD_STRINGS = {vout: 'prop_vout', vdrop: 'prop_vdrop', iq: 'prop_iq', ilim: 'prop_ilim'};
 FIELDS.REGULATOR = Object.keys(REGULATOR_RANGES.REGULATOR).map((key) => ({
     key, str: REGULATOR_FIELD_STRINGS[key], min: REGULATOR_RANGES.REGULATOR[key][0], max: REGULATOR_RANGES.REGULATOR[key][1],
@@ -206,7 +220,7 @@ Object.keys(EXTRA_RANGES).forEach((type) => {
 });
 
 // Parts with ready models: the model list and the properties a custom model starts from.
-const MODELS = Object.assign({}, SEMI_MODELS, REGULATOR_MODELS, RESISTOR_MODELS);
+const MODELS = Object.assign({}, SEMI_MODELS, REGULATOR_MODELS, RESISTOR_MODELS, THY_MODELS);
 // Resistor materials only set the temperature law, so another resistance or temperature keeps the chosen material.
 const keepsModel = (type, key) => type === 'RESISTOR' && key !== 'alpha' && key !== 'beta';
 const MODEL_DEFAULTS = Object.assign({}, SEMI_DEFAULTS, REGULATOR_DEFAULTS);
@@ -1329,6 +1343,10 @@ export class Workspace {
         const reg = this.result.regulators ? this.result.regulators[n.id] : null;
         if (reg) {
             return {state: t('regulator_' + reg.state), warn: reg.state === 'limit'};
+        }
+        const thy = this.result.thyristors ? this.result.thyristors[n.id] : null;
+        if (thy) {
+            return {state: t('thy_' + thy.state), warn: false};
         }
         if (info) {
             const note = info.overload ? ' (' + t('semi_overload') + ')' : '';

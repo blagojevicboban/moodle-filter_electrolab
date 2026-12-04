@@ -440,3 +440,27 @@ connected to `p` and `n` and the circuit is solved with its semiconductors and L
 voltage across the pins in volts (3 decimals), or null (shown as OL) above 2.5 V or when the circuit cannot be solved.
 
 Golden corpus `golden-jfet` (22 cases) is compared with tolerance 1e-9 + 1e-5 relative between JavaScript and PHP.
+
+## 18. Thyristor, triac and diac
+
+Triggered state models in engine/thyristor.js (PHP: qtype_electrolablocal	hyristor_model), solved in the same state loop
+as the LEDs and fuses.
+
+| Type | Pins | Properties (defaults) |
+| --- | --- | --- |
+| `SCR` | `a`, `k`, `g` | `igt` 0.2 mA, `ih` 5 mA, `vbo` 400 V, `vt` 1 V, `ron` 0.05 Ω, `vgt` 0.7 V, `rg` 50 Ω |
+| `TRIAC` | `mt1`, `mt2`, `g` | `igt` 5 mA, `ih` 10 mA, `vbo` 600 V, `vt` 1.1 V, `ron` 0.05 Ω, `vgt` 0.7 V, `rg` 50 Ω |
+| `DIAC` | `a`, `b` | `vbo` 32 V, `dv` 5 V, `ih` 1 mA, `ron` 10 Ω |
+
+- Gate diode (SCR: g to k; TRIAC: g to mt1, both directions): open below `vgt`, above it `vgt` in series with `rg`.
+- Blocking main path: 100 MΩ. Conducting: `vt` (diac: `vbo - dv`) in series with `ron`, in the direction it turned on.
+- SCR turns on with a forward voltage and a gate current of at least `igt`, or at `vbo` forward.
+- TRIAC turns on at `vbo` in either direction, or with |Ig| >= `igt` in quadrants I to III (not with a negative mt2
+  voltage and a positive gate current). DIAC turns on at `vbo` in either direction.
+- A conducting part turns off when its current in the direction of conduction falls below `ih`. This is checked only after
+  all other states have settled. A part that dropped out is not turned on again in the same direction within one solve.
+- DC starts with every part blocking. In a transient run the state carries over from step to step, so latching shows there.
+  Turn-off is detected at the end of a step: with a large `dt` the current can reverse for part of a step.
+- AC analysis reports `nonlinear_ac`. An ohmmeter treats the parts as blocking.
+- Result `thyristors[ID] = {state: on|off, ia, ig, vak}`; `voltages` and `currents` are the main path (triac: mt2 to mt1).
+- Golden corpus: tests/fixtures/golden-thy.

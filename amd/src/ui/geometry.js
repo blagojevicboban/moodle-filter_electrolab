@@ -51,6 +51,9 @@ const SIZES = {
     NMOS: {w: 60, h: 80},
     NJFET: {w: 60, h: 80},
     PJFET: {w: 60, h: 80},
+    SCR: {w: 80, h: 60},
+    TRIAC: {w: 80, h: 60},
+    DIAC: {w: 80, h: 40},
     PMOS: {w: 60, h: 80},
     CAPACITOR: {w: 80, h: 40},
     INDUCTOR: {w: 80, h: 40},
@@ -88,6 +91,9 @@ const PIN_POSITIONS = {
     PMOS: {g: {x: 0, y: 40}, d: {x: 40, y: 0}, s: {x: 40, y: 80}},
     NJFET: {g: {x: 0, y: 40}, d: {x: 40, y: 0}, s: {x: 40, y: 80}},
     PJFET: {g: {x: 0, y: 40}, d: {x: 40, y: 0}, s: {x: 40, y: 80}},
+    // Main terminals on the sides, gate below.
+    SCR: {a: {x: 0, y: 20}, k: {x: 80, y: 20}, g: {x: 60, y: 60}},
+    TRIAC: {mt2: {x: 0, y: 20}, mt1: {x: 80, y: 20}, g: {x: 60, y: 60}},
 };
 
 /**

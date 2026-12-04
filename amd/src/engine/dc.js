@@ -27,6 +27,10 @@ import {
     steplim,
 } from './semi';
 import {
+    THY_TYPES, THY_PINS, THY_DEFAULTS, THY_RANGES, newThyristor, thyristorBranches, triggerThyristor, releaseThyristor,
+    readThyristorValues,
+} from './thyristor';
+import {
     OPAMP_TYPES, OPAMP_PINS, OPAMP_DEFAULTS, OPAMP_RANGES, OPAMP_SWITCHES, opampGain, opampLagFactor, opampNextState,
     opampRailsOk,
 } from './opamp';
@@ -68,7 +72,7 @@ export const TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'GROUND', 'RESISTOR', 'POTENTIOMETER', 'SWITCH', 'SWITCH_SPDT', 'LAMP',
     'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', 'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE',
     'SWITCH_TIMED', 'TRANSFORMER', ...OPAMP_TYPES, ...REGULATOR_TYPES, ...SEMI_TYPES,
-    ...PART_TYPES, ...DEPENDENT_TYPES, ...THREE_TYPES,
+    ...PART_TYPES, ...DEPENDENT_TYPES, ...THREE_TYPES, ...THY_TYPES,
 ];
 
 // Parts that carry a measured or source current through a branch row of the MNA matrix.
@@ -117,6 +121,7 @@ const PINS = {
     ...THREE_PINS,
     ...PART_PINS,
     ...DEPENDENT_PINS,
+    ...THY_PINS,
 };
 
 /**
@@ -151,6 +156,7 @@ const DEFAULT_PROPS = {
     ...THREE_DEFAULTS,
     ...PART_DEFAULTS,
     ...DEPENDENT_DEFAULTS,
+    ...THY_DEFAULTS,
 };
 
 // Allowed range [min, max] of every numeric property; switch positions must be 0 or 1.
@@ -175,6 +181,7 @@ const RANGES = {
     ...THREE_RANGES,
     ...PART_RANGES,
     ...DEPENDENT_RANGES,
+    ...THY_RANGES,
 };
 const SWITCH_PROPS = {
     SWITCH: 'closed', SWITCH_SPDT: 'pos', SWITCH_TIMED: 'closed', TRANSFORMER: 'ideal', AUTOTRANSFORMER: 'ideal', OHMMETER: 'mode',
@@ -747,6 +754,42 @@ function stampRegulator(ctx, node, row, state, zeroed) {
 }
 
 /**
+ * Stamp the branches of a thyristor, triac or diac in its present state; blocking when there are no states.
+ *
+ * @param {object} ctx solver context {a, b, thy}
+ * @param {object} node circuit node
+ * @param {Function} net net index of a pin
+ * @param {object} p properties
+ */
+function stampThyristor(ctx, node, net, p) {
+    const st = ctx.thy ? ctx.thy.get(node.id) : newThyristor();
+    for (const branch of thyristorBranches(node.type, p, st)) {
+        stampConductance(ctx.a, net(branch.from), net(branch.to), branch.g);
+        stampCurrent(ctx.b, net(branch.from), net(branch.to), branch.g * branch.offset);
+    }
+}
+
+/**
+ * Stamp a transformer, thyristor, triac or diac.
+ *
+ * @param {object} ctx solver context
+ * @param {object} node circuit node
+ * @param {Function} net net index of a pin
+ * @param {object} p properties
+ * @returns {boolean} false for another part
+ */
+function stampCoupled(ctx, node, net, p) {
+    if (isTransformer(node)) {
+        stampTransformer(ctx, node, net);
+    } else if (THY_TYPES.includes(node.type)) {
+        stampThyristor(ctx, node, net, p);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/**
  * Stamp the conductances and sources of every non-branch part.
  *
  * @param {object} ctx solver context {a, b, pinNet, leds, fuses, nl, zero}
@@ -761,8 +804,7 @@ function stampNode(ctx, node) {
         stampConductance(a, net('a'), net('b'), 1 / p.resistance);
         return;
     }
-    if (isTransformer(node)) {
-        stampTransformer(ctx, node, net);
+    if (stampCoupled(ctx, node, net, p)) {
         return;
     }
     switch (node.type) {
@@ -826,17 +868,18 @@ function stampNode(ctx, node) {
  * @param {number} unit when not negative: solve for a unit right-hand side in this row only (response of the circuit to a
  *     small voltage added to that op-amp's controlled source), used to test the stability of a linear op-amp
  * @param {Map<string, number>|null} regs state of each voltage regulator
+ * @param {Map<string, object>|null} thy state of each thyristor, triac and diac
  * @returns {number[]|null} solution vector [V1..VN, Ib0..IbM-1] or null
  */
 function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = null, nl = null, shunt = 0,
-        tran = null, ops = null, unit = -1, regs = null) {
+        tran = null, ops = null, unit = -1, regs = null, thy = null) {
     const size = netCount + branches.length;
     const a = Array.from({length: size}, () => new Array(size).fill(0));
     const b = new Array(size).fill(0);
     for (let i = 0; i < netCount; i++) {
         a[i][i] += GMIN + shunt;
     }
-    const ctx = {a, b, pinNet, leds, fuses, nl, tran, zero: probe !== null};
+    const ctx = {a, b, pinNet, leds, fuses, nl, tran, thy, zero: probe !== null};
     for (const node of circuit.nodes) {
         stampNode(ctx, node);
         if (node.type === 'VCCS') {
@@ -1271,6 +1314,24 @@ function readTransformer(ctx, node) {
 }
 
 /**
+ * Readings of a thyristor, triac or diac, added to the result.
+ *
+ * @param {object} out result, mutated
+ * @param {object} ctx {pinNet, sol, thy}
+ * @param {object} node circuit node
+ */
+function collectThyristor(out, ctx, node) {
+    const vOf = (pa, pb) => netVoltage(ctx.sol, ctx.pinNet.get(node.id + ':' + pa)) -
+        netVoltage(ctx.sol, ctx.pinNet.get(node.id + ':' + pb));
+    const r = readThyristorValues(node.type, propsOf(node), ctx.thy.get(node.id), vOf);
+    out.voltages[node.id] = round6(r.v);
+    out.currents[node.id] = round9(r.i);
+    out.powers[node.id] = round9(r.power);
+    out.thyristors = out.thyristors || {};
+    out.thyristors[node.id] = {state: r.on ? 'on' : 'off', ia: round9(r.i), ig: round9(r.ig), vak: round6(r.v)};
+}
+
+/**
  * Extract component voltages, currents, powers, pin potentials and part states from a converged solution.
  *
  * @param {object} circuit validated DC circuit
@@ -1287,6 +1348,10 @@ function collectResults(circuit, ctx) {
         semis: {}, opamps: {}, regulators: {},
     };
     for (const node of circuit.nodes) {
+        if (THY_TYPES.includes(node.type)) {
+            collectThyristor(out, ctx, node);
+            continue;
+        }
         if (node.type === 'OHMMETER') {
             if (!ctx.tran) {
                 // In diode test mode the reading is in volts.
@@ -1352,7 +1417,8 @@ function opampStable(circuit, setup, states, node) {
         return true;
     }
     const sol = solveStep(circuit, setup.pinNet, setup.netCount, setup.branches, states.leds, states.fuses, null,
-        states.nl.size ? states.nl : null, 0, states.tran || null, states.ops, setup.branchIdx.get(node.id), states.regs);
+        states.nl.size ? states.nl : null, 0, states.tran || null, states.ops, setup.branchIdx.get(node.id), states.regs,
+        states.thy);
     return !sol || sol[out - 1] > 0;
 }
 
@@ -1447,6 +1513,37 @@ function updateStates(circuit, setup, sol, states) {
             }
         }
     }
+    return updateThyristors(circuit, setup, sol, states, changed);
+}
+
+/**
+ * Update the thyristor, triac and diac states: gates and turn-on first, turn-off only when nothing else changed.
+ *
+ * @param {object} circuit validated circuit
+ * @param {object} setup result of prepare()
+ * @param {number[]} sol solution vector
+ * @param {object} states {thy, blocked}: mutated
+ * @param {boolean} before whether another state already changed in this pass
+ * @returns {boolean} whether any state changed
+ */
+function updateThyristors(circuit, setup, sol, states, before) {
+    const parts = circuit.nodes.filter((n) => states.thy.has(n.id)).map((node) => ({
+        id: node.id,
+        type: node.type,
+        p: propsOf(node),
+        vOf: (pa, pb) => netVoltage(sol, setup.pinNet.get(node.id + ':' + pa)) -
+            netVoltage(sol, setup.pinNet.get(node.id + ':' + pb)),
+    }));
+    let changed = before;
+    for (const part of parts) {
+        changed = triggerThyristor(part, states.thy.get(part.id), states.blocked) || changed;
+    }
+    if (changed) {
+        return true;
+    }
+    for (const part of parts) {
+        changed = releaseThyristor(part, states.thy.get(part.id), states.blocked) || changed;
+    }
     return changed;
 }
 
@@ -1538,7 +1635,7 @@ function newtonSolve(circuit, base, states, shunt) {
     let problem = '';
     for (let iter = 0; iter < MAX_NEWTON; iter++) {
         const sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, nl, shunt, states.tran || null, ops, -1,
-            states.regs);
+            states.regs, states.thy);
         if (!sol) {
             return {sol: null, noConv: false, problem: ''};
         }
@@ -1623,7 +1720,8 @@ export function newStates(circuit) {
         SEMI_PINS[n.type].length === 3 ? [0, 0] : [0]]));
     const ops = new Map(circuit.nodes.filter((n) => n.type === 'OPAMP').map((n) => [n.id, 0]));
     const regs = new Map(circuit.nodes.filter((n) => n.type === 'REGULATOR').map((n) => [n.id, REG_ON]));
-    return {leds, fuses, nl, ops, regs};
+    const thy = new Map(circuit.nodes.filter((n) => THY_TYPES.includes(n.type)).map((n) => [n.id, newThyristor()]));
+    return {leds, fuses, nl, ops, regs, thy, blocked: new Set()};
 }
 
 /**
@@ -1637,7 +1735,8 @@ export function newStates(circuit) {
 export function settle(circuit, setup, states) {
     const {pinNet, netCount, branches} = setup;
     const {leds, fuses, nl, ops, regs} = states;
-    const maxIter = Math.max(20, 2 * (leds.size + fuses.size + ops.size + regs.size) + 4);
+    const maxIter = Math.max(20, 2 * (leds.size + fuses.size + ops.size + regs.size) + 4 * states.thy.size + 4);
+    states.blocked.clear();
     let sol = null;
     for (let iter = 0; iter < maxIter; iter++) {
         if (nl.size) {
@@ -1647,7 +1746,8 @@ export function settle(circuit, setup, states) {
             }
             sol = r.sol;
         } else {
-            sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, null, 0, states.tran || null, ops, -1, regs);
+            sol = solveStep(circuit, pinNet, netCount, branches, leds, fuses, null, null, 0, states.tran || null, ops, -1, regs,
+                states.thy);
         }
         if (!sol) {
             return {status: 'short_circuit', sol: null, problem: ''};
@@ -1674,7 +1774,7 @@ export function settle(circuit, setup, states) {
 export function collect(circuit, setup, states, sol) {
     return collectResults(circuit, {
         pinNet: setup.pinNet, sol, branchIdx: setup.branchIdx, leds: states.leds, fuses: states.fuses, ops: states.ops,
-        regs: states.regs,
+        regs: states.regs, thy: states.thy,
         netCount: setup.netCount, branches: setup.branches, tran: states.tran || null,
     });
 }
@@ -1814,6 +1914,9 @@ export function runCase(testCase) {
     }
     if (Object.keys(res.regulators).length) {
         out.regulators = res.regulators;
+    }
+    if (res.thyristors) {
+        out.thyristors = res.thyristors;
     }
     return out;
 }
