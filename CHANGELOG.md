@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0 (2026-12-05)
+
+- Curriculum 2024: 59 new exercises, 122 in total, and menu groups that list the exercises of Electronics and of the Fundamentals of electrical engineering in syllabus order.
+- New parts: voltage regulators 7805, 7809, 7812, 7815 and 7905, real generator, autotransformer, controlled sources VCVS, VCCS and CCCS, JFETs, thyristor, triac and diac, light dependent resistor, photodiode, phototransistor and optocoupler, logic gates with the voltage levels of the 74HC, 74LS and 4000 families, LCR meter and frequency counter. Resistors can depend on temperature, coils can be given by their geometry, LEDs have colours.
+- DC sweep characteristics with cursors and a load line, a measurement table with a graph, XY mode of the oscilloscope, admittance in the AC table, diode test mode of the ohmmeter, meters with a range, accuracy class and analog display.
+- A transformer now couples its windings in transient analysis, so transient results of circuits with a transformer change: the secondary was dead before.
+- Editor: parts turn by 90 degrees, wires branch at junctions, a new router avoids parts and other wires, and wires can be shaped by hand.
+- Full screen button for the workspace.
+- Fixes: names of palette and preset groups and labels of several properties showed string keys, voltage regulator models were missing in the properties.
+
 ## 1.0.0 (2026-12-03)
 
 - First stable release (`MATURITY_STABLE`).

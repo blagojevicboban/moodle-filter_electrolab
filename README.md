@@ -2,7 +2,7 @@
 
 `filter_electrolab` renders and runs interactive ElectroLab circuits in Moodle text. ElectroLab is the analog electronics and electrical engineering plugin family (`filter_electrolab`, `tiny_electrolab`, `qtype_electrolab`).
 
-Version 1.0.0 (stable) includes 65 built-in exercises across:
+Version 1.1.0 (stable) includes 122 built-in exercises across:
 
 - DC networks: voltage and current sources, resistors, potentiometers, SPST/SPDT switches, lamps, fuses, LEDs, voltmeters, ammeters, wattmeters and ohmmeters (Thevenin resistance).
 - Semiconductors: diodes, Schottky and Zener diodes, NPN/PNP BJTs and NMOS/PMOS MOSFETs with part-number presets.
@@ -25,7 +25,7 @@ Wires are routed automatically. To shape one by hand, select it and drag the han
 
 In the editor `R` and `Shift+R`, a right click or the button in the properties turn a component by 90° (node field `rot`).
 
-Attributes: `data-preset` (any of the 65 preset IDs), `data-circuit` (`electrolab-v1` JSON), `data-mode` (`sandbox` or `readonly`), `data-analyzer="0"` (hide the measurement table), `data-presets="0"` (hide the exercise menu).
+Attributes: `data-preset` (any of the 122 preset IDs), `data-circuit` (`electrolab-v1` JSON), `data-mode` (`sandbox` or `readonly`), `data-analyzer="0"` (hide the measurement table), `data-presets="0"` (hide the exercise menu).
 
 Live demo: https://demo.codelabedu.com
 

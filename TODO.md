@@ -7,15 +7,10 @@ Urađena stavka se briše odavde i upisuje u CHANGELOG. Kod, README i CHANGELOG 
 Izvor: nastavni plan i program za profil elektrotehničar informacionih tehnologija (`tit_sp_12_2024.pdf`), Elektronika
 (II razred) i Osnove elektrotehnike (I i II razred). Analiza i dizajn po fazama su u issue-u #6.
 
-## Stanje (2026-12-04)
+## Stanje (2026-12-05)
 
-Faze F1–F12 su spojene u `main` (filter PR #7–#17, qtype PR #1–#10). Faze sa oznakom „dizajn“ urađene su bez
-čekanja na odobrenje; dizajn komentari su u issue-u #6. Verzija u `version.php` je i dalje `1.0.0` (`2026120310`).
-
-## 1. Pre release-a
-
-- **CHANGELOG i verzija** u sva tri plugin-a: filter PR #2, #4 i #7 nadalje i qtype PR #1 nadalje još nisu upisani u CHANGELOG.
-  Sva tri plugin-a dobijaju isti `version` (`tiny` i `qtype` zavise od `filter_electrolab`); release radi release manager.
+Faze F1–F12 i editor (E1–E3) su spojeni u `main` i ulaze u verziju 1.1.0 (`2026120500`). Faze sa oznakom „dizajn“
+urađene su bez čekanja na odobrenje; dizajn komentari su u issue-u #6.
 
 ## 2. Van ElectroLab-a
 
