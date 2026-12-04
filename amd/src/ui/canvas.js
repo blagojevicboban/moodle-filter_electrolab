@@ -26,6 +26,7 @@ import {sizeOf, pinPositions, GRID} from './geometry';
 import {routeDc, pinDirection, dcNets} from './dcroute';
 import {TYPES, propsOf} from '../engine/dc';
 import {SEMI_TYPES} from '../engine/semi';
+import {resistanceAt, inductanceOf} from '../engine/parts';
 import {drawSemiSymbol, drawReactiveSymbol, drawOpampSymbol, drawRegulatorSymbol, formatSI} from './symbols';
 import {t} from './strings';
 
@@ -367,7 +368,7 @@ export class Canvas {
             return formatVolts(propsOf(node).voltage);
         }
         if (node.type === 'RESISTOR') {
-            return formatOhms(propsOf(node).resistance);
+            return formatOhms(resistanceAt(propsOf(node)));
         }
         if (node.type === 'CURRENT_SOURCE') {
             return formatAmps(propsOf(node).current);
@@ -410,7 +411,10 @@ export class Canvas {
         } else if (node.type === 'RESISTOR') {
             svgEl('path', {'d': `M0,20 H14 M66,20 H${w}`, 'class': 'electrolab-dc-stroke'}, g);
             svgEl('rect', {'x': 14, 'y': 10, 'width': 52, 'height': 20, 'rx': 2, 'class': 'electrolab-body'}, g);
-            this.text(g, 40, 24, formatOhms(p.resistance), 'electrolab-dc-readout');
+            this.text(g, 40, 24, formatOhms(resistanceAt(p)), 'electrolab-dc-readout');
+            if (p.alpha !== 0 || p.beta > 0) {
+                this.text(g, 40, h + 12, Number(p.temp) + ' \u00b0C', 'electrolab-dc-readout');
+            }
         } else if (node.type === 'SWITCH' || node.type === 'SWITCH_TIMED') {
             const lever = p.closed === 1 ? 'M24,20 L56,20' : 'M24,20 L54,6';
             svgEl('rect', {'x': 10, 'y': 4, 'width': 60, 'height': 32, 'fill': 'transparent'}, g);
@@ -448,6 +452,8 @@ export class Canvas {
             FUSE: 'drawFuse',
             WATTMETER: 'drawWattmeter',
             TRANSFORMER: 'drawTransformer',
+            AUTOTRANSFORMER: 'drawAutotransformer',
+            BATTERY: 'drawBattery',
             OPAMP: 'drawOpamp',
             REGULATOR: 'drawRegulator',
             THREE_PHASE_SOURCE: 'drawThreeSource',
@@ -472,6 +478,9 @@ export class Canvas {
      */
     drawReactive(g, node, h) {
         const p = propsOf(node);
+        if (node.type === 'INDUCTOR') {
+            p.inductance = inductanceOf(p);
+        }
         drawReactiveSymbol(g, node.type, p);
         let label = formatSI(p.capacitance, 'F');
         let x = 40;
@@ -662,6 +671,36 @@ export class Canvas {
         svgEl('circle', {'cx': 68, 'cy': 26, 'r': 2.5, 'class': 'electrolab-dc-dot'}, g);
         svgEl('rect', {'x': 20, 'y': 8, 'width': 40, 'height': 64, 'fill': 'transparent'}, g);
         this.text(g, 40, h + 12, Number(p.ratio) + ':1', 'electrolab-dc-readout');
+    }
+
+    /**
+     * Draw an autotransformer: one winding between a and b with the tap leaving on the right.
+     *
+     * @param {object} c drawing context {g, node, h, p, stroke}
+     */
+    drawAutotransformer(c) {
+        const {g, h, p, stroke} = c;
+        stroke('M0,20 H40 M0,60 H40 M40,40 H80');
+        stroke('M40,20 a8,5 0 0 1 0,10 a8,5 0 0 1 0,10 a8,5 0 0 1 0,10 a8,5 0 0 1 0,10');
+        stroke('M54,22 V34 M54,46 V58');
+        svgEl('circle', {'cx': 34, 'cy': 15, 'r': 2.5, 'class': 'electrolab-dc-dot'}, g);
+        svgEl('circle', {'cx': 40, 'cy': 40, 'r': 2.5, 'class': 'electrolab-dc-dot'}, g);
+        svgEl('rect', {'x': 20, 'y': 8, 'width': 40, 'height': 64, 'fill': 'transparent'}, g);
+        this.text(g, 40, h + 12, Number(p.ratio) + ':1', 'electrolab-dc-readout');
+    }
+
+    /**
+     * Draw a real generator: the plates of a cell (the long one is the positive pole, on the left).
+     *
+     * @param {object} c drawing context {g, node, h, p, stroke}
+     */
+    drawBattery(c) {
+        const {g, h, p, stroke} = c;
+        stroke('M0,20 H26 M34,20 H60 M26,6 V34');
+        svgEl('rect', {'x': 31, 'y': 13, 'width': 6, 'height': 14, 'class': 'electrolab-dc-dot'}, g);
+        svgEl('rect', {'x': 8, 'y': 4, 'width': 44, 'height': 32, 'fill': 'transparent'}, g);
+        this.text(g, 16, 14, '+', 'electrolab-dc-sign');
+        this.text(g, 30, h + 12, formatSI(p.emf, 'V') + ', ' + formatOhms(p.rint), 'electrolab-dc-readout');
     }
 
     /**

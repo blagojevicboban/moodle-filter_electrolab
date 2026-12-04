@@ -48,12 +48,13 @@ export const FAULT_PINS = {
     WAVE_SOURCE: ['p', 'n'],
     OPAMP: ['inp', 'inn', 'out'],
     REGULATOR: ['in', 'out'],
+    BATTERY: ['p', 'n'],
     THREE_PHASE_SOURCE: ['a', 'b', 'c', 'n'],
     THREE_PHASE_LOAD: ['a', 'b', 'c', 'n'],
 };
 
 // Sources cannot be shorted (the solver would have a loop of ideal sources).
-const NO_SHORT = ['VOLTAGE_SOURCE', 'WAVE_SOURCE', 'THREE_PHASE_SOURCE', 'REGULATOR'];
+const NO_SHORT = ['VOLTAGE_SOURCE', 'WAVE_SOURCE', 'THREE_PHASE_SOURCE', 'REGULATOR', 'BATTERY'];
 
 // The value a drift fault multiplies: property key and the range the result is kept in.
 export const FAULT_DRIFT = {
@@ -68,6 +69,7 @@ export const FAULT_DRIFT = {
     THREE_PHASE_SOURCE: ['vline', 1, 1000],
     ZENER: ['vz', 0.5, 200],
     LED: ['vf', 0.1, 10],
+    BATTERY: ['rint', 0.001, 10000],
 };
 
 export const FAULT_FACTOR = [0.01, 100];

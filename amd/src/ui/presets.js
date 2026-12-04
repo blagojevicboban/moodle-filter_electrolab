@@ -783,6 +783,51 @@ Object.assign(BUILDERS, {
     'u1:gnd>gnd:gnd', 'u1:out>rl2:a', 'rl2:b>gnd:gnd', 'vm2:p>rl2:a', 'vm2:n>rl2:b', 'v1:n>gnd:gnd']),
 });
 
+// Real generators, temperature dependence, coil geometry and the autotransformer.
+const battery = (id, label, x, y, emf, rint) => part(id, 'BATTERY', label, x, y, {emf, rint});
+const switchOf = (id, label, x, y, closed) => part(id, 'SWITCH', label, x, y, {closed});
+const material = (id, label, x, y, model, resistance, alpha, beta) =>
+    part(id, 'RESISTOR', label, x, y, {model, resistance, alpha, beta, temp: 80});
+Object.assign(BUILDERS, {
+'generator_modes': () => build('generator_modes', [
+    battery('g1', 'G', 40, 160, 12, 2), ammeter('am1', 'I', 140, 40), switchOf('s1', 'S1', 280, 40, 1),
+    res('rl', 'RL', 420, 40, 10), switchOf('s2', 'S2', 280, 160, 0), part('f1', 'FUSE', 'F1', 420, 160, {ratedCurrent: 3}),
+    vmeter('vm1', 'U', 280, 280), gnd('gnd', 80, 340),
+], ['g1:p>am1:p', 'am1:n>s1:a', 's1:b>rl:a', 'rl:b>g1:n', 'am1:n>s2:a', 's2:b>f1:a', 'f1:b>g1:n', 'vm1:p>am1:n',
+    'vm1:n>g1:n', 'g1:n>gnd:gnd']),
+'generator_internal_r': () => build('generator_internal_r', [
+    battery('g1', 'G', 40, 160, 4.5, 1.5), ammeter('am1', 'I', 140, 40), part('s1', 'SWITCH_SPDT', 'S1', 280, 40, {pos: 0}),
+    res('r1', 'R1', 420, 20, 4.5), res('r2', 'R2', 420, 120, 13.5), vmeter('vm1', 'U', 240, 220), gnd('gnd', 80, 300),
+], ['g1:p>am1:p', 'am1:n>s1:c', 's1:a>r1:a', 's1:b>r2:a', 'r1:b>g1:n', 'r2:b>g1:n', 'vm1:p>g1:p', 'vm1:n>g1:n',
+    'g1:n>gnd:gnd']),
+'generators_series_parallel': () => build('generators_series_parallel', [
+    battery('g1', 'G1', 40, 40, 1.5, 0.5), battery('g2', 'G2', 40, 140, 1.5, 0.5), ammeter('am1', 'Is', 180, 40),
+    res('r1', 'R1', 320, 40, 5), battery('g3', 'G3', 40, 280, 1.5, 0.5), battery('g4', 'G4', 40, 380, 1.5, 0.5),
+    ammeter('am2', 'Ip', 180, 280), res('r2', 'R2', 320, 280, 5), gnd('gnd', 360, 140), gnd('gnd2', 360, 440),
+], ['g1:p>am1:p', 'am1:n>r1:a', 'g1:n>g2:p', 'g2:n>r1:b', 'r1:b>gnd:gnd', 'g3:p>am2:p', 'g4:p>am2:p', 'am2:n>r2:a',
+    'r2:b>g3:n', 'r2:b>g4:n', 'r2:b>gnd2:gnd']),
+'resistor_temperature': () => build('resistor_temperature', [
+    vsrc('v1', 'V1', 40, 160, 10), ammeter('am1', 'Icu', 180, 40), material('r1', 'Cu', 340, 40, 'Cu', 100, 0.0039, 0),
+    ammeter('am2', 'Intc', 180, 160), material('r2', 'NTC', 340, 160, 'NTC', 1000, 0, 3950),
+    ammeter('am3', 'Iptc', 180, 280), material('r3', 'PTC', 340, 280, 'PTC', 100, 0.05, 0), gnd('gnd', 80, 340),
+], ['v1:p>am1:p', 'v1:p>am2:p', 'v1:p>am3:p', 'am1:n>r1:a', 'am2:n>r2:a', 'am3:n>r3:a', 'r1:b>v1:n', 'r2:b>v1:n',
+    'r3:b>v1:n', 'v1:n>gnd:gnd']),
+'inductor_geometry': () => build('inductor_geometry', [
+    gen('w1', 'G1', 40, 140, {shape: 0, amplitude: 10, frequency: 100}), res('r1', 'R1', 200, 40, 330),
+    part('l1', 'INDUCTOR', 'L1', 380, 40, {inductance: 1e-3, turns: 500, area: 4e-4, length: 0.1, mur: 500}),
+    vmeter('vm1', 'VL', 380, 160), gnd('gnd', 80, 260),
+], ['w1:p>r1:a', 'r1:b>l1:a', 'l1:b>w1:n', 'vm1:p>l1:a', 'vm1:n>l1:b', 'w1:n>gnd:gnd'],
+{tstop: 0.05, dt: 5e-5, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:l1']},
+{frequency: 100, out: 'v:l1', phasors: ['v:w1', 'v:r1', 'v:l1'], fstart: 1, fstop: 10000, perDecade: 40}),
+'autotransformer_ratio': () => build('autotransformer_ratio', [
+    gen('w1', 'G1', 40, 140, {shape: 0, amplitude: 100, frequency: 50}), ammeter('am1', 'I1', 160, 40),
+    part('t1', 'AUTOTRANSFORMER', 'AT', 300, 100, {l: 10, ratio: 2, k: 0.999, ideal: 0}), res('rl', 'RL', 460, 140, 100),
+    vmeter('vm1', 'U2', 560, 140), gnd('gnd', 80, 260),
+], ['w1:p>am1:p', 'am1:n>t1:a', 't1:b>w1:n', 't1:tap>rl:a', 'rl:b>w1:n', 'vm1:p>rl:a', 'vm1:n>rl:b', 'w1:n>gnd:gnd'],
+{tstop: 0.1, dt: 1e-4, method: 'trap', ic: 'zero', probes: ['v:w1', 'v:rl']},
+{frequency: 50, out: 'v:rl', phasors: ['v:w1', 'v:rl', 'i:am1'], fstart: 1, fstop: 10000, perDecade: 40}),
+});
+
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
 export const PRESETS = [
     {id: 'ohms_law', group: 'dc'},
@@ -799,6 +844,10 @@ export const PRESETS = [
     {id: 'lamp_power', group: 'dc'},
     {id: 'max_power', group: 'dc'},
     {id: 'thevenin', group: 'dc'},
+    {id: 'generator_modes', group: 'dc'},
+    {id: 'generator_internal_r', group: 'dc'},
+    {id: 'generators_series_parallel', group: 'dc'},
+    {id: 'resistor_temperature', group: 'dc'},
     {id: 'kirchhoff_two_loops', group: 'dc'},
     {id: 'potentials', group: 'dc'},
     {id: 'star_delta_transform', group: 'dc'},
@@ -838,6 +887,8 @@ export const PRESETS = [
     {id: 'ac_coil_pf', group: 'ac'},
     {id: 'ac_pf_correction', group: 'ac'},
     {id: 'ac_transformer', group: 'ac'},
+    {id: 'autotransformer_ratio', group: 'ac'},
+    {id: 'inductor_geometry', group: 'ac'},
     {id: 'ac_phase_difference', group: 'ac'},
     {id: 'ac_parallel_rlc_ammeters', group: 'ac'},
     {id: 'ac_power_factor_measure', group: 'ac'},
@@ -883,14 +934,16 @@ export const CURRICULUM = [
         'two_stage_ce', 'negative_feedback', 'class_b_pushpull', 'class_ab_pushpull', 'opamp_power_booster',
     ]},
     {group: 'curriculum_fee1', presets: [
-        'ohms_law', 'parallel_kcl', 'voltage_divider', 'pot_divider', 'loaded_divider', 'kirchhoff_two_loops',
+        'ohms_law', 'resistor_temperature', 'parallel_kcl', 'voltage_divider', 'pot_divider', 'loaded_divider',
+        'generator_modes', 'generator_internal_r', 'generators_series_parallel', 'kirchhoff_two_loops',
         'potentials', 'superposition', 'thevenin', 'wheatstone', 'star_delta_transform', 'max_power', 'lamp_power',
         'rc_charge', 'rc_discharge', 'rl_rise', 'flyback_diode',
+        'inductor_geometry',
     ]},
     {group: 'curriculum_fee2', presets: [
         'ac_phase_difference', 'ac_rc_lowpass', 'ac_cr_highpass', 'ac_series_resonance', 'ac_parallel_resonance',
         'ac_parallel_rlc_ammeters', 'ac_bandpass', 'ac_coil_pf', 'ac_power_factor_measure', 'ac_pf_correction',
-        'rlc_ringing', 'ac_transformer', 'coupled_resonant', 'three_star_balanced', 'three_delta_load',
+        'rlc_ringing', 'ac_transformer', 'autotransformer_ratio', 'coupled_resonant', 'three_star_balanced', 'three_delta_load',
         'three_unbalanced', 'three_one_wattmeter', 'three_two_wattmeter', 'three_three_wattmeter',
         'three_pf_correction',
     ]},

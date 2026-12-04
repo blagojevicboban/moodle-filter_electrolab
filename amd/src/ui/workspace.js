@@ -38,6 +38,7 @@ import {SEMI_TYPES, SEMI_DEFAULTS, SEMI_RANGES, SEMI_MODELS} from '../engine/sem
 import {THREE_TYPES, THREE_DEFAULTS, THREE_RANGES} from '../engine/three';
 import {OPAMP_TYPES, OPAMP_DEFAULTS, OPAMP_RANGES} from '../engine/opamp';
 import {REGULATOR_DEFAULTS, REGULATOR_RANGES, REGULATOR_MODELS} from '../engine/regulator';
+import {PART_DEFAULTS, PART_RANGES, EXTRA_RANGES, RESISTOR_MODELS, isTransformer} from '../engine/parts';
 import {FAULT_PINS, FAULT_DRIFT} from '../engine/faults';
 
 const PALETTE = [
@@ -77,6 +78,8 @@ const DEFAULTS = {
     WAVE_SOURCE: {label: 'G', props: {shape: 0, amplitude: 5, offset: 0, frequency: 1000, duty: 0.5, phase: 0}},
     SWITCH_TIMED: {label: 'S', props: {closed: 0, t1: 0.001, t2: -1}},
     TRANSFORMER: {label: 'T', props: {l1: 0.1, ratio: 1, k: 0.99, ideal: 0}},
+    AUTOTRANSFORMER: {label: 'AT', props: Object.assign({}, PART_DEFAULTS.AUTOTRANSFORMER)},
+    BATTERY: {label: 'G', props: Object.assign({}, PART_DEFAULTS.BATTERY)},
     OPAMP: {label: 'U', props: Object.assign({}, OPAMP_DEFAULTS.OPAMP)},
     REGULATOR: {label: 'IC', props: Object.assign({model: '7805'}, REGULATOR_DEFAULTS.REGULATOR)},
     THREE_PHASE_SOURCE: {label: 'G3', props: Object.assign({}, THREE_DEFAULTS.THREE_PHASE_SOURCE)},
@@ -171,8 +174,24 @@ FIELDS.REGULATOR = Object.keys(REGULATOR_RANGES.REGULATOR).map((key) => ({
     step: 'any',
 }));
 
+const PART_FIELD_STRINGS = {
+    emf: 'prop_emf', rint: 'prop_rint', l: 'prop_l_total', ratio: 'prop_auto_ratio', k: 'prop_coupling', alpha: 'prop_alpha',
+    temp: 'prop_temp', beta: 'prop_beta', turns: 'prop_turns', area: 'prop_area', length: 'prop_length', mur: 'prop_mur',
+};
+const rangeFields = (ranges) => Object.keys(ranges).map((key) => ({
+    key, str: PART_FIELD_STRINGS[key], min: ranges[key][0], max: ranges[key][1], step: 'any',
+}));
+Object.keys(PART_RANGES).forEach((type) => {
+    FIELDS[type] = rangeFields(PART_RANGES[type]);
+});
+Object.keys(EXTRA_RANGES).forEach((type) => {
+    FIELDS[type] = FIELDS[type].concat(rangeFields(EXTRA_RANGES[type]));
+});
+
 // Parts with ready models: the model list and the properties a custom model starts from.
-const MODELS = Object.assign({}, SEMI_MODELS, REGULATOR_MODELS);
+const MODELS = Object.assign({}, SEMI_MODELS, REGULATOR_MODELS, RESISTOR_MODELS);
+// Resistor materials only set the temperature law, so another resistance or temperature keeps the chosen material.
+const keepsModel = (type, key) => type === 'RESISTOR' && key !== 'alpha' && key !== 'beta';
 const MODEL_DEFAULTS = Object.assign({}, SEMI_DEFAULTS, REGULATOR_DEFAULTS);
 
 /**
@@ -748,7 +767,7 @@ export class Workspace {
             if (Number.isFinite(v) && v >= min && v <= max) {
                 node.props = node.props || {};
                 node.props[key] = v;
-                if (MODELS[node.type]) {
+                if (MODELS[node.type] && !keepsModel(node.type, key)) {
                     delete node.props.model;
                 }
             }
@@ -957,7 +976,7 @@ export class Workspace {
             fields: (node.hidden && !this.lockable ? [] : FIELDS[node.type] || []).map((f) => ({
                 key: f.key, label: t(f.str), min: f.min, max: f.max, step: f.step, value: p[f.key],
             })),
-            hasModels: SEMI_TYPES.includes(node.type) && !(node.hidden && !this.lockable),
+            hasModels: !!MODELS[node.type] && !(node.hidden && !this.lockable),
             models: MODELS[node.type] ? [{value: '', label: t('model_custom'), selected: !node.props?.model}].concat(
                 Object.keys(MODELS[node.type]).map((m) => ({value: m, label: m, selected: node.props?.model === m}))) : [],
             hasPos: node.type === 'SWITCH_SPDT',
@@ -986,7 +1005,7 @@ export class Workspace {
         const kinds = [];
         if (FAULT_PINS[node.type]) {
             kinds.push('open');
-            if (!['VOLTAGE_SOURCE', 'WAVE_SOURCE', 'THREE_PHASE_SOURCE', 'REGULATOR'].includes(node.type)) {
+            if (!['VOLTAGE_SOURCE', 'WAVE_SOURCE', 'THREE_PHASE_SOURCE', 'REGULATOR', 'BATTERY'].includes(node.type)) {
                 kinds.push('short');
             }
         }
@@ -1178,7 +1197,7 @@ export class Workspace {
                 })),
             }];
         }
-        if (node.type === 'TRANSFORMER') {
+        if (isTransformer(node)) {
             return [{
                 key: 'ideal', label: t('prop_ideal'),
                 options: [0, 1].map((v) => ({

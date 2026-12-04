@@ -34,6 +34,7 @@ A wire joins two pins `node:pin` and is undirected. Any number of wires may meet
 | `OHMMETER` | `p`, `n` | - | Draws nothing from the circuit. Reads the resistance between its pins with every source zeroed (section 5). |
 | `CAPACITOR`, `INDUCTOR`, `WAVE_SOURCE`, `SWITCH_TIMED` | see section 8 | | Time-dependent parts. |
 | `REGULATOR` | `in`, `gnd`, `out` | see section 13 | Three-terminal voltage regulator (78xx / 79xx). |
+| `BATTERY`, `AUTOTRANSFORMER` | see section 14 | | Real generator and tapped winding. |
 | `NOTE` | - | - | Text only. |
 
 ## 3. Validation (first error wins)
@@ -355,3 +356,20 @@ branch row with $V_1 = n V_2$ and $i_2 = -n i_1$; it also passes DC, which a rea
 currents are zero, or those of the DC operating point with `ic` `dc`. Signals of the secondary: `v:ID:s`, `i:ID:s`, `p:ID:s`.
 
 Golden corpus `golden-power` (17 cases) is compared with tolerance 1e-9 + 1e-5 relative between JavaScript and PHP.
+
+## 14. Real generator, temperature, coil geometry and autotransformer
+
+`engine/parts.js`, mirrored by `part_models.php`.
+
+| Type | Pins | Properties (default, range) | Model |
+|---|---|---|---|
+| `BATTERY` | `p`, `n` | `emf` (9, 0..100 V), `rint` (1, 0.001..10000 ohm) | $V_p - V_n$ = `emf` - `rint` * $I$, with $I$ delivered at `p`. In AC and for an ohmmeter only `rint` remains. Faults: `open`, and `drift` of `rint`; no `short`. |
+| `RESISTOR` | | `alpha` (0, -0.1..0.1 1/degC), `temp` (20, -50..500 degC), `beta` (0, 0..10000 K) | With `beta` = 0: $R = R (1 + alpha (t - 20))$. With `beta` above 0 (NTC): $R = R exp(eta (1/T - 1/298.15))$, `resistance` being the value at 25 degC. The result must lie in 1 mOhm to 1 GOhm. |
+| `INDUCTOR` | | `turns` (0, 0..100000), `area` (1e-4, 1e-8..1 m2), `length` (0.1, 0.001..10 m), `mur` (1, 1..100000) | With `turns` above 0: $L = mu_0 mu_r N^2 A / l$ replaces `inductance`. The result must lie in 1e-12 to 1000 H. |
+| `AUTOTRANSFORMER` | `a`, `tap`, `b` | `l` (1, 0.001..100 H), `ratio` (2, 1.01..100), `k` (0.999, 0.01..0.9999), `ideal` (0) | One winding of inductance `l`; `ratio` $n$ is the whole winding to the part between `tap` and `b`. Solved as the transformer of sections 9 and 13 with windings `a`-`tap` and `tap`-`b`, $L_1 = l (1 - 1/n)^2$ and ratio $n - 1$. Readings: `ID` is the series part, `ID:s` the common part. In DC the winding is a wire. |
+
+Temperature and geometry are turned into a plain resistance or inductance before faults are applied, so a drift fault
+multiplies the resulting value. The resistor materials of the inspector are `Cu` (alpha 0.0039), `Al` (0.004), `NTC`
+(beta 3950) and `PTC` (alpha 0.05).
+
+Golden corpus `golden-parts` (22 cases) is compared with tolerance 1e-9 + 1e-5 relative between JavaScript and PHP.

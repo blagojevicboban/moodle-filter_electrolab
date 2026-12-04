@@ -25,6 +25,7 @@
 import {validateCircuit, prepare, propsOf, biasPoint, expandCircuit} from './dc';
 import {opampGain, opampPole} from './opamp';
 import {REG_ON, REG_DROPOUT} from './regulator';
+import {isTransformer, windingPins, windingProps} from './parts';
 
 export const MAX_POINTS = 2000;
 export const F_MIN = 0.001;
@@ -41,11 +42,14 @@ const BIASED = ['DIODE', 'SCHOTTKY', 'ZENER', 'NPN', 'PNP', 'NMOS', 'PMOS', 'OPA
 const SIDES_AB = [['a', 'b'], ['b', 'c'], ['c', 'a']];
 // Parts read as the voltage across a pin pair and the current of their branch row.
 const BRANCH_READINGS = {INDUCTOR: ['a', 'b'], AMMETER: ['p', 'n'], WATTMETER: ['vp', 'vn'], REGULATOR: ['out', 'gnd']};
+// Sources: the branch current flows into pin p, the reading is the current delivered there.
+const SOURCES = ['VOLTAGE_SOURCE', 'WAVE_SOURCE', 'BATTERY'];
 
 // Parts that carry a branch current row, with the pins of their first current.
 const BRANCH_PINS = {
     VOLTAGE_SOURCE: ['p', 'n'], WAVE_SOURCE: ['p', 'n'], AMMETER: ['p', 'n'], WATTMETER: ['ip', 'in'],
     INDUCTOR: ['a', 'b'], TRANSFORMER: ['p1', 'p2'], OPAMP: ['out', null], REGULATOR: ['in', 'out'],
+    BATTERY: ['p', 'n'], AUTOTRANSFORMER: ['a', 'tap'],
 };
 
 /**
@@ -264,8 +268,8 @@ function solveAt(circuit, setup, freq, bias) {
     const rows = [];
     circuit.nodes.forEach((node) => {
         if (BRANCH_PINS[node.type]) {
-            rows.push({node, row: netCount + rows.length, extra: node.type === 'TRANSFORMER' ? netCount + rows.length + 1 : -1});
-            if (node.type === 'TRANSFORMER') {
+            rows.push({node, row: netCount + rows.length, extra: isTransformer(node) ? netCount + rows.length + 1 : -1});
+            if (isTransformer(node)) {
                 rows.push({node, row: -1, extra: -1});
             }
         }
@@ -344,21 +348,22 @@ function solveAt(circuit, setup, freq, bias) {
             return;
         }
         const p = propsOf(node);
-        if (node.type === 'TRANSFORMER') {
-            const [p1, p2, s1, s2] = ['p1', 'p2', 's1', 's2'].map((pin) => net(node, pin));
+        if (isTransformer(node)) {
+            const [p1, p2, s1, s2] = windingPins(node).map((pin) => net(node, pin));
+            const t = windingProps(node, p);
             const r2 = row + 1;
             coupleNets(p1, p2, row);
             coupleNets(s1, s2, r2);
-            if (p.ideal === 1) {
+            if (t.ideal === 1) {
                 // V1 = n V2 and n I1 + I2 = 0 (no losses, no magnetising current).
                 voltageRow(row, p1, p2, 1);
-                voltageRow(row, s1, s2, -p.ratio);
-                are[r2][row] += p.ratio;
+                voltageRow(row, s1, s2, -t.ratio);
+                are[r2][row] += t.ratio;
                 are[r2][r2] += 1;
             } else {
-                const l1 = p.l1;
-                const l2 = p.l1 / (p.ratio * p.ratio);
-                const m = p.k * Math.sqrt(l1 * l2);
+                const l1 = t.l1;
+                const l2 = t.l1 / (t.ratio * t.ratio);
+                const m = t.k * Math.sqrt(l1 * l2);
                 voltageRow(row, p1, p2, 1);
                 aim[row][row] -= w * l1;
                 aim[row][r2] -= w * m;
@@ -404,7 +409,10 @@ function solveAt(circuit, setup, freq, bias) {
         const nn = net(node, pinN);
         coupleNets(np, nn, row);
         voltageRow(row, np, nn, 1);
-        if (node.type === 'INDUCTOR') {
+        if (node.type === 'BATTERY') {
+            // Small signal: the EMF is constant, only the internal resistance remains.
+            are[row][row] -= p.rint;
+        } else if (node.type === 'INDUCTOR') {
             aim[row][row] -= w * p.inductance;
         } else if (node.type === 'WAVE_SOURCE') {
             const ph = p.phase * Math.PI / 180;
@@ -420,7 +428,7 @@ function solveAt(circuit, setup, freq, bias) {
     rows.forEach(({node, row}) => {
         if (row >= 0) {
             cr.set(node.id, [[sol.re[row], sol.im[row]]]);
-            if (node.type === 'TRANSFORMER') {
+            if (isTransformer(node)) {
                 cr.get(node.id).push([sol.re[row + 1], sol.im[row + 1]]);
             }
         }
@@ -489,6 +497,15 @@ function readAll(circuit, setup, freq, sol) {
         if (BRANCH_READINGS[node.type]) {
             v = vOf(...BRANCH_READINGS[node.type]);
             i = branch[0];
+        } else if (SOURCES.includes(node.type)) {
+            v = vOf('p', 'n');
+            i = [-branch[0][0], -branch[0][1]];
+        } else if (isTransformer(node)) {
+            const [p1, p2, s1, s2] = windingPins(node);
+            v = vOf(p1, p2);
+            i = branch[0];
+            out.voltages[node.id + ':s'] = phasor(...vOf(s1, s2));
+            out.currents[node.id + ':s'] = phasor(...branch[1]);
         }
         switch (node.type) {
             case 'RESISTOR':
@@ -505,11 +522,6 @@ function readAll(circuit, setup, freq, sol) {
                 v = vOf('a', 'b');
                 i = mul([0, w * p.capacitance], v);
                 break;
-            case 'VOLTAGE_SOURCE':
-            case 'WAVE_SOURCE':
-                v = vOf('p', 'n');
-                i = [-branch[0][0], -branch[0][1]];
-                break;
             case 'VOLTMETER':
                 v = vOf('p', 'n');
                 i = [0, 0];
@@ -519,12 +531,6 @@ function readAll(circuit, setup, freq, sol) {
             case 'FUSE':
                 v = vOf('a', 'b');
                 i = (node.type === 'FUSE' || p.closed === 1) ? [v[0] * G_CLOSED, v[1] * G_CLOSED] : [0, 0];
-                break;
-            case 'TRANSFORMER':
-                v = vOf('p1', 'p2');
-                i = branch[0];
-                out.voltages[node.id + ':s'] = phasor(...vOf('s1', 's2'));
-                out.currents[node.id + ':s'] = phasor(...branch[1]);
                 break;
             default:
                 if (!v) {

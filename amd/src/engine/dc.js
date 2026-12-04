@@ -36,6 +36,10 @@ import {
 import {
     THREE_TYPES, THREE_PINS, THREE_DEFAULTS, THREE_RANGES, THREE_SWITCHES, expandThree,
 } from './three';
+import {
+    PART_TYPES, PART_PINS, PART_DEFAULTS, PART_RANGES, EXTRA_DEFAULTS, EXTRA_RANGES, derivedOk, applyDerived, isTransformer,
+    windingPins, windingProps,
+} from './parts';
 import {applyFaults, faultValid} from './faults';
 
 const SCHEMA = 'electrolab-v1';
@@ -60,7 +64,7 @@ export const TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'GROUND', 'RESISTOR', 'POTENTIOMETER', 'SWITCH', 'SWITCH_SPDT', 'LAMP',
     'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', 'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE',
     'SWITCH_TIMED', 'TRANSFORMER', ...OPAMP_TYPES, ...REGULATOR_TYPES, ...SEMI_TYPES,
-    ...THREE_TYPES,
+    ...PART_TYPES, ...THREE_TYPES,
 ];
 
 // Parts that carry a measured or source current through a branch row of the MNA matrix.
@@ -72,12 +76,13 @@ const BRANCH_PINS = {
     INDUCTOR: ['a', 'b'],
     OPAMP: ['out', null],
     REGULATOR: ['in', 'out'],
+    BATTERY: ['p', 'n'],
 };
 
 // Parts whose power is the product of their voltage and current readings.
 const POWER_TYPES = [
     'VOLTAGE_SOURCE', 'CURRENT_SOURCE', 'RESISTOR', 'SWITCH', 'SWITCH_SPDT', 'LAMP', 'FUSE', 'LED', 'WATTMETER',
-    'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE', 'SWITCH_TIMED', 'OPAMP',
+    'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE', 'SWITCH_TIMED', 'OPAMP', 'BATTERY',
 ];
 
 const PINS = {
@@ -104,6 +109,7 @@ const PINS = {
     ...REGULATOR_PINS,
     ...SEMI_PINS,
     ...THREE_PINS,
+    ...PART_PINS,
 };
 
 /**
@@ -119,7 +125,7 @@ export function pinsOf(node) {
 const DEFAULT_PROPS = {
     VOLTAGE_SOURCE: {voltage: 5},
     CURRENT_SOURCE: {current: 0.01},
-    RESISTOR: {resistance: 1000},
+    RESISTOR: {resistance: 1000, ...EXTRA_DEFAULTS.RESISTOR},
     POTENTIOMETER: {resistance: 10000, position: 0.5},
     SWITCH: {closed: 1},
     SWITCH_SPDT: {pos: 0},
@@ -127,7 +133,7 @@ const DEFAULT_PROPS = {
     FUSE: {ratedCurrent: 0.5},
     LED: {vf: 2, rOn: 20, maxCurrent: 0.03},
     CAPACITOR: {capacitance: 1e-6, v0: 0},
-    INDUCTOR: {inductance: 1e-3, i0: 0},
+    INDUCTOR: {inductance: 1e-3, i0: 0, ...EXTRA_DEFAULTS.INDUCTOR},
     WAVE_SOURCE: {shape: 0, amplitude: 5, offset: 0, frequency: 1000, duty: 0.5, phase: 0},
     SWITCH_TIMED: {closed: 0, t1: 0.001, t2: -1},
     TRANSFORMER: {l1: 0.1, ratio: 1, k: 0.99, ideal: 0},
@@ -135,19 +141,20 @@ const DEFAULT_PROPS = {
     ...REGULATOR_DEFAULTS,
     ...SEMI_DEFAULTS,
     ...THREE_DEFAULTS,
+    ...PART_DEFAULTS,
 };
 
 // Allowed range [min, max] of every numeric property; switch positions must be 0 or 1.
 const RANGES = {
     VOLTAGE_SOURCE: {voltage: [0, 100]},
     CURRENT_SOURCE: {current: [0, 10]},
-    RESISTOR: {resistance: [0.1, 10000000]},
+    RESISTOR: {resistance: [0.1, 10000000], ...EXTRA_RANGES.RESISTOR},
     POTENTIOMETER: {resistance: [1, 10000000], position: [0, 1]},
     LAMP: {resistance: [0.1, 100000], ratedPower: [0.001, 10000]},
     FUSE: {ratedCurrent: [0.001, 100]},
     LED: {vf: [0.1, 10], rOn: [1, 10000], maxCurrent: [0.001, 1]},
     CAPACITOR: {capacitance: [1e-12, 1], v0: [-1000, 1000]},
-    INDUCTOR: {inductance: [1e-9, 100], i0: [-100, 100]},
+    INDUCTOR: {inductance: [1e-9, 100], i0: [-100, 100], ...EXTRA_RANGES.INDUCTOR},
     WAVE_SOURCE: {
         shape: [0, 3], amplitude: [0, 1000], offset: [-100, 100], frequency: [0.001, 1e8], duty: [0, 1], phase: [-360, 360],
     },
@@ -157,8 +164,9 @@ const RANGES = {
     ...REGULATOR_RANGES,
     ...SEMI_RANGES,
     ...THREE_RANGES,
+    ...PART_RANGES,
 };
-const SWITCH_PROPS = {SWITCH: 'closed', SWITCH_SPDT: 'pos', SWITCH_TIMED: 'closed', TRANSFORMER: 'ideal'};
+const SWITCH_PROPS = {SWITCH: 'closed', SWITCH_SPDT: 'pos', SWITCH_TIMED: 'closed', TRANSFORMER: 'ideal', AUTOTRANSFORMER: 'ideal'};
 const WAVE_SHAPES = ['sine', 'square', 'triangle', 'pulse'];
 
 /**
@@ -211,7 +219,8 @@ function checkProps(node) {
         return 'bad_prop';
     }
     const flags = (THREE_SWITCHES[node.type] || OPAMP_SWITCHES[node.type] || []).concat(sw ? [sw] : []);
-    if ((node.type === 'OPAMP' && !opampRailsOk(p)) || (node.type === 'REGULATOR' && !regulatorOk(p))) {
+    if ((node.type === 'OPAMP' && !opampRailsOk(p)) || (node.type === 'REGULATOR' && !regulatorOk(p)) ||
+            !derivedOk(node.type, p)) {
         return 'bad_prop';
     }
     return flags.some((key) => p[key] !== 0 && p[key] !== 1) ? 'bad_prop' : null;
@@ -601,7 +610,7 @@ const G_SECONDARY = 1e-8;
  * @returns {{g11: number, g12: number, g22: number, i1: number, i2: number}}
  */
 function coupled(tran, node) {
-    const p = propsOf(node);
+    const p = windingProps(node, propsOf(node));
     const l2 = p.l1 / (p.ratio * p.ratio);
     const m = p.k * Math.sqrt(p.l1 * l2);
     const h = (tran.trap ? tran.dt / 2 : tran.dt) / (p.l1 * l2 - m * m);
@@ -618,24 +627,25 @@ function coupled(tran, node) {
  * stampIdealTransformer).
  *
  * @param {object} ctx solver context
- * @param {object} node TRANSFORMER node
+ * @param {object} node transformer node
  * @param {Function} net pin name to net index
  */
 function stampTransformer(ctx, node, net) {
+    const [p1, p2, s1, s2] = windingPins(node);
     if (!ctx.tran) {
-        stampConductance(ctx.a, net('p1'), net('p2'), 1 / R_SWITCH_CLOSED);
-        stampConductance(ctx.a, net('s1'), net('s2'), 1 / R_SWITCH_CLOSED);
+        stampConductance(ctx.a, net(p1), net(p2), 1 / R_SWITCH_CLOSED);
+        stampConductance(ctx.a, net(s1), net(s2), 1 / R_SWITCH_CLOSED);
         return;
     }
     if (propsOf(node).ideal === 1) {
         return;
     }
     const c = coupled(ctx.tran, node);
-    const windings = [['p1', 'p2'], ['s1', 's2']];
-    stampConductance(ctx.a, net('p1'), net('p2'), c.g11);
-    stampConductance(ctx.a, net('s1'), net('s2'), c.g22);
+    const windings = [[p1, p2], [s1, s2]];
+    stampConductance(ctx.a, net(p1), net(p2), c.g11);
+    stampConductance(ctx.a, net(s1), net(s2), c.g22);
     // An isolated secondary has no defined potential while the parts behind it block: a weak path to ground fixes it.
-    ['s1', 's2'].forEach((pin) => stampConductance(ctx.a, net(pin), 0, G_SECONDARY));
+    [s1, s2].forEach((pin) => stampConductance(ctx.a, net(pin), 0, G_SECONDARY));
     // The mutual terms: the current of one winding that the voltage of the other one drives.
     windings.forEach(([from, to], k) => {
         const [cp, cn] = windings[1 - k];
@@ -647,8 +657,8 @@ function stampTransformer(ctx, node, net) {
             });
         });
     });
-    stampCurrent(ctx.b, net('p1'), net('p2'), -c.i1);
-    stampCurrent(ctx.b, net('s1'), net('s2'), -c.i2);
+    stampCurrent(ctx.b, net(p1), net(p2), -c.i1);
+    stampCurrent(ctx.b, net(s1), net(s2), -c.i2);
 }
 
 /**
@@ -659,8 +669,9 @@ function stampTransformer(ctx, node, net) {
  * @param {number} row index of its branch row (the primary current)
  */
 function stampIdealTransformer(ctx, node, row) {
-    const n = propsOf(node).ratio;
-    [['p1', 1], ['p2', -1], ['s1', -n], ['s2', n]].forEach(([pin, k]) => {
+    const n = windingProps(node, propsOf(node)).ratio;
+    const [p1, p2, s1, s2] = windingPins(node);
+    [[p1, 1], [p2, -1], [s1, -n], [s2, n]].forEach(([pin, k]) => {
         const net = ctx.pinNet.get(node.id + ':' + pin);
         if (net > 0) {
             ctx.a[net - 1][row] += k;
@@ -723,6 +734,10 @@ function stampNode(ctx, node) {
         stampConductance(a, net('a'), net('b'), 1 / p.resistance);
         return;
     }
+    if (isTransformer(node)) {
+        stampTransformer(ctx, node, net);
+        return;
+    }
     switch (node.type) {
         case 'POTENTIOMETER':
             stampConductance(a, net('a'), net('w'), 1 / Math.max(p.resistance * p.position, R_SWITCH_CLOSED));
@@ -739,9 +754,6 @@ function stampNode(ctx, node) {
             break;
         case 'INDUCTOR':
             stampInductor(ctx, node, net);
-            break;
-        case 'TRANSFORMER':
-            stampTransformer(ctx, node, net);
             break;
         case 'SWITCH_SPDT':
             stampConductance(a, net('c'), net(p.pos === 0 ? 'a' : 'b'), gClosed);
@@ -811,7 +823,7 @@ function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = nul
             stampRegulator(ctx, node, row, regs ? regs.get(node.id) : REG_ON, probe !== null);
             return;
         }
-        if (node.type === 'TRANSFORMER') {
+        if (isTransformer(node)) {
             stampIdealTransformer(ctx, node, row);
             return;
         }
@@ -827,6 +839,10 @@ function solveStep(circuit, pinNet, netCount, branches, leds, fuses, probe = nul
             a[row][nn - 1] -= 1;
         }
         b[row] = probe ? 0 : sourceVoltage(node, tran);
+        if (node.type === 'BATTERY') {
+            // The terminal voltage is the EMF minus the drop on the internal resistance.
+            a[row][row] -= propsOf(node).rint;
+        }
     });
     if (probe) {
         stampCurrent(b, probe.p, probe.n, 1);
@@ -884,8 +900,9 @@ function stampOpamp(ctx, node, row, state, zeroed) {
  * @returns {number}
  */
 function sourceVoltage(node, tran) {
-    if (node.type === 'VOLTAGE_SOURCE') {
-        return propsOf(node).voltage;
+    if (node.type === 'VOLTAGE_SOURCE' || node.type === 'BATTERY') {
+        const p = propsOf(node);
+        return node.type === 'BATTERY' ? p.emf : p.voltage;
     }
     return node.type === 'WAVE_SOURCE' ? waveValue(propsOf(node), tran ? tran.t : 0) : 0;
 }
@@ -1048,6 +1065,7 @@ function readPart(ctx, node) {
     switch (node.type) {
         case 'VOLTAGE_SOURCE':
         case 'WAVE_SOURCE':
+        case 'BATTERY':
             return {v: round6(vOf('p', 'n')), i: round6(-sol[branchIdx.get(node.id)])};
         case 'CAPACITOR':
         case 'INDUCTOR':
@@ -1063,6 +1081,7 @@ function readPart(ctx, node) {
         case 'REGULATOR':
             return readRegulator(ctx, node);
         case 'TRANSFORMER':
+        case 'AUTOTRANSFORMER':
             return readTransformer(ctx, node);
         case 'CURRENT_SOURCE':
             return {v: round6(vOf('p', 'n')), i: round6(p.current)};
@@ -1134,13 +1153,15 @@ function readTransformer(ctx, node) {
         return null;
     }
     const v = (pin) => netVoltage(ctx.sol, ctx.pinNet.get(node.id + ':' + pin));
-    const v1 = v('p1') - v('p2');
-    const v2 = v('s1') - v('s2');
+    const [p1, p2, s1, s2] = windingPins(node);
+    const p = windingProps(node, propsOf(node));
+    const v1 = v(p1) - v(p2);
+    const v2 = v(s1) - v(s2);
     let i1;
     let i2;
-    if (propsOf(node).ideal === 1) {
+    if (p.ideal === 1) {
         i1 = ctx.sol[ctx.branchIdx.get(node.id)];
-        i2 = -propsOf(node).ratio * i1;
+        i2 = -p.ratio * i1;
     } else {
         const c = coupled(ctx.tran, node);
         i1 = c.i1 + c.g11 * v1 + c.g12 * v2;
@@ -1478,7 +1499,7 @@ export function prepare(circuit, transient = false) {
         return null;
     }
     const branches = circuit.nodes.filter((n) => (BRANCH_PINS[n.type] && !(transient && n.type === 'INDUCTOR')) ||
-        (transient && n.type === 'TRANSFORMER' && propsOf(n).ideal === 1));
+        (transient && isTransformer(n) && propsOf(n).ideal === 1));
     const branchIdx = new Map(branches.map((n, i) => [n.id, netCount + i]));
     return {pinNet, netCount, branches, branchIdx};
 }
@@ -1624,7 +1645,7 @@ export function biasPoint(circuit) {
  * @returns {object} circuit the analyses run on
  */
 export function expandCircuit(input) {
-    return expandThree(applyFaults(input, propsOf));
+    return expandThree(applyFaults(applyDerived(input, propsOf), propsOf));
 }
 
 /**
