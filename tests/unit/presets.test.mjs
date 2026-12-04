@@ -26,7 +26,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {PRESETS, getPreset} from '../../amd/src/ui/presets.js';
+import {PRESETS, CURRICULUM, getPreset} from '../../amd/src/ui/presets.js';
 import {validateCircuit, solveCircuit} from '../../amd/src/engine/dc.js';
 import {analyzeAc, sweepAc} from '../../amd/src/engine/ac.js';
 
@@ -122,4 +122,43 @@ test('phase C presets give the values in their descriptions', () => {
     const sw = sweepAc(c, {fstart: 100, fstop: 100000, perDecade: 100, out: 'v:r1'});
     near(sw.bandwidth, 748, 15);
     near(sw.q, 6.7, 0.2);
+});
+
+test('curriculum groups list existing presets, each once per group', () => {
+    const ids = new Set(PRESETS.map((p) => p.id));
+    for (const {group, presets} of CURRICULUM) {
+        assert.ok(lang.includes(`$string['group_${group}']`), group);
+        assert.equal(new Set(presets).size, presets.length);
+        presets.forEach((id) => assert.ok(ids.has(id), id));
+    }
+});
+
+test('curriculum presets give the values in their descriptions', () => {
+    const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, a + ' vs ' + b);
+    const dc = (id) => solveCircuit(getPreset(id));
+    near(dc('darlington').currents.ac1, 0.037, 0.001);
+    near(dc('darlington').currents.ac2, 0.00044, 0.00001);
+    near(dc('kirchhoff_two_loops').currents.am1, 0.02, 1e-6);
+    near(dc('kirchhoff_two_loops').currents.am2, -0.02 / 3, 1e-6);
+    near(dc('potentials').voltages.vm3, -6, 1e-5);
+    near(dc('star_delta_transform').resistances.om3, dc('star_delta_transform').resistances.om1, 1e-5);
+    const ac = (id) => analyzeAc(getPreset(id), {frequency: getPreset(id).meta.ac.frequency});
+    near(ac('two_stage_ce').voltages.rl.mag, 0.134, 0.001);
+    near(ac('negative_feedback').voltages.rl.mag, 0.0375, 0.0005);
+    near(ac('ac_phase_difference').voltages.r1.deg, -30, 0.01);
+    near(ac('ac_power_factor_measure').powers.wm.p, 846, 1);
+    near(ac('three_one_wattmeter').powers.w1.p * 3, 2474, 2);
+    near(ac('three_three_wattmeter').powers.w1.p, 1067, 1);
+});
+
+test('CMOS gate presets follow their truth tables', () => {
+    for (const [id, table] of [['cmos_nand', [1, 1, 1, 0]], ['cmos_nor', [1, 0, 0, 0]]]) {
+        table.forEach((high, i) => {
+            const c = getPreset(id);
+            c.nodes.find((n) => n.id === 'sa').props.pos = i >> 1;
+            c.nodes.find((n) => n.id === 'sb').props.pos = i & 1;
+            const y = solveCircuit(c).voltages.vm1;
+            assert.ok(high ? y > 4.9 : y < 0.1, id + ' ' + i + ' ' + y);
+        });
+    }
 });

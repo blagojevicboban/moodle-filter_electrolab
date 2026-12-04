@@ -28,7 +28,7 @@ import {Scope, DYNAMIC} from './scope';
 import {AcPanel, isAc, settingsOf as acSettings} from './acpanel';
 import {analyzeAc} from '../engine/ac';
 import {History} from './history';
-import {PRESETS, getPreset} from './presets';
+import {PRESETS, CURRICULUM, getPreset} from './presets';
 import {sizeOf, GRID} from './geometry';
 import {t} from './strings';
 import {fullscreenButton} from '../fullscreen';
@@ -220,10 +220,10 @@ export class Workspace {
                 types: g.types.filter((type) => this.isAllowed(type)).map((type) => ({type, label: t('type_' + type)})),
             })).filter((g) => g.types.length),
             presetGroups: [...new Set(PRESETS.map((p) => p.group))].map((group) => ({
+                group, ids: PRESETS.filter((p) => p.group === group).map((p) => p.id), main: true,
+            })).concat(CURRICULUM.map((c) => ({group: c.group, ids: c.presets, main: false}))).map(({group, ids, main}) => ({
                 label: t('group_' + group),
-                presets: PRESETS.filter((p) => p.group === group).map((p) => ({
-                    id: p.id, label: t('preset_' + p.id + '_title'), selected: p.id === this.presetId,
-                })),
+                presets: ids.map((id) => ({id, label: t('preset_' + id + '_title'), selected: main && id === this.presetId})),
             })),
             uniq: Math.random().toString(36).slice(2, 8),
         };
