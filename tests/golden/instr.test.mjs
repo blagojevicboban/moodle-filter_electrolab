@@ -60,6 +60,7 @@ test('capacitors in series carry the same charge', () => {
 
 test('the LCR meter reports the equivalent capacitance and inductance', () => {
     near(load('lcr-mixed').expected.capacitance, 6.9e-6 / 7.9);
+    near(load('lcr-picofarad').expected.capacitance, 22e-12);
     near(load('lcr-coil').expected.inductance, 0.01);
     near(load('lcr-coil').expected.r, 10);
     near(load('lcr-source-off').expected.r, 500);

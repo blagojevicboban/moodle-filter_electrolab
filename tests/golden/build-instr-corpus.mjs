@@ -87,6 +87,8 @@ const probe = (parts, wires, f = 1000) => circuit([part('lcr1', 'LCR_METER', {f}
     [...wires, 'lcr1:n>gnd:gnd']);
 add('lcr-capacitor', 'LCR meter on a capacitor', probe([part('c1', 'CAPACITOR', {capacitance: 1e-6})],
     ['lcr1:p>c1:a', 'c1:b>lcr1:n']), lcrRun());
+add('lcr-picofarad', 'LCR meter on a capacitor of 22 pF', probe([part('c1', 'CAPACITOR', {capacitance: 22e-12})],
+    ['lcr1:p>c1:a', 'c1:b>lcr1:n']), lcrRun());
 add('lcr-coil', 'LCR meter on a coil with a series resistance', probe([part('l1', 'INDUCTOR', {inductance: 0.01}),
     R('r1', 10)], ['lcr1:p>r1:a', 'r1:b>l1:a', 'l1:b>lcr1:n']), lcrRun());
 add('lcr-resistor', 'LCR meter on a resistor', probe([R('r1', 4700)], ['lcr1:p>r1:a', 'r1:b>lcr1:n']), lcrRun());

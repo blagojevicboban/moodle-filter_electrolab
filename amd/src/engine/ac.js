@@ -668,13 +668,13 @@ export function lcrReading(input, id) {
     if (!sol) {
         return {status: 'short_circuit'};
     }
-    const res = readAll(circuit, setup, f, sol);
-    const v = [res.voltages[test].re, res.voltages[test].im];
-    const i = [res.currents[test].re, res.currents[test].im];
-    if (Math.hypot(...i) < 1e-9) {
+    // The raw branch current: the rounded readings would be too coarse for a few picofarads. The test voltage is 1 V.
+    const branch = sol.cur.get(test)[0];
+    const i = [-branch[0], -branch[1]];
+    if (Math.hypot(...i) < 1e-10) {
         return {status: 'open'};
     }
-    const [r, x] = div(v, i);
+    const [r, x] = div([1, 0], i);
     const mag = Math.hypot(r, x);
     const reactive = Math.abs(x) > 1e-6 * mag;
     const w = 2 * Math.PI * f;
