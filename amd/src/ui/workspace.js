@@ -39,14 +39,16 @@ import {THREE_TYPES, THREE_DEFAULTS, THREE_RANGES} from '../engine/three';
 import {OPAMP_TYPES, OPAMP_DEFAULTS, OPAMP_RANGES} from '../engine/opamp';
 import {REGULATOR_DEFAULTS, REGULATOR_RANGES, REGULATOR_MODELS} from '../engine/regulator';
 import {PART_DEFAULTS, PART_RANGES, EXTRA_RANGES, RESISTOR_MODELS, isTransformer} from '../engine/parts';
+import {DEPENDENT_TYPES, DEPENDENT_DEFAULTS, DEPENDENT_RANGES} from '../engine/dependent';
 import {FAULT_PINS, FAULT_DRIFT} from '../engine/faults';
 
 const PALETTE = [
     {
         key: 'components',
-        types: TYPES.filter((type) => !DYNAMIC.includes(type) && !THREE_TYPES.includes(type) && !OPAMP_TYPES.includes(type)),
+        types: TYPES.filter((type) => !DYNAMIC.includes(type) && !THREE_TYPES.includes(type) && !OPAMP_TYPES.includes(type) &&
+            !DEPENDENT_TYPES.includes(type)),
     },
-    {key: 'amplifiers', types: OPAMP_TYPES},
+    {key: 'amplifiers', types: OPAMP_TYPES.concat(DEPENDENT_TYPES)},
     {key: 'dynamic', types: DYNAMIC},
     {key: 'three', types: THREE_TYPES},
     {key: 'other', types: ['NOTE']},
@@ -80,6 +82,9 @@ const DEFAULTS = {
     TRANSFORMER: {label: 'T', props: {l1: 0.1, ratio: 1, k: 0.99, ideal: 0}},
     AUTOTRANSFORMER: {label: 'AT', props: Object.assign({}, PART_DEFAULTS.AUTOTRANSFORMER)},
     BATTERY: {label: 'G', props: Object.assign({}, PART_DEFAULTS.BATTERY)},
+    VCVS: {label: 'E', props: Object.assign({}, DEPENDENT_DEFAULTS.VCVS)},
+    VCCS: {label: 'G', props: Object.assign({}, DEPENDENT_DEFAULTS.VCCS)},
+    CCCS: {label: 'F', props: Object.assign({}, DEPENDENT_DEFAULTS.CCCS)},
     OPAMP: {label: 'U', props: Object.assign({}, OPAMP_DEFAULTS.OPAMP)},
     REGULATOR: {label: 'IC', props: Object.assign({model: '7805'}, REGULATOR_DEFAULTS.REGULATOR)},
     THREE_PHASE_SOURCE: {label: 'G3', props: Object.assign({}, THREE_DEFAULTS.THREE_PHASE_SOURCE)},
@@ -177,12 +182,18 @@ FIELDS.REGULATOR = Object.keys(REGULATOR_RANGES.REGULATOR).map((key) => ({
 const PART_FIELD_STRINGS = {
     emf: 'prop_emf', rint: 'prop_rint', l: 'prop_l_total', ratio: 'prop_auto_ratio', k: 'prop_coupling', alpha: 'prop_alpha',
     temp: 'prop_temp', beta: 'prop_beta', turns: 'prop_turns', area: 'prop_area', length: 'prop_length', mur: 'prop_mur',
+    gm: 'prop_gm',
 };
+// The gain and beta of the dependent sources have their own labels.
+const DEPENDENT_FIELD_STRINGS = {VCVS: 'prop_voltage_gain', VCCS: 'prop_gm', CCCS: 'prop_current_gain'};
 const rangeFields = (ranges) => Object.keys(ranges).map((key) => ({
     key, str: PART_FIELD_STRINGS[key], min: ranges[key][0], max: ranges[key][1], step: 'any',
 }));
 Object.keys(PART_RANGES).forEach((type) => {
     FIELDS[type] = rangeFields(PART_RANGES[type]);
+});
+DEPENDENT_TYPES.forEach((type) => {
+    FIELDS[type] = rangeFields(DEPENDENT_RANGES[type]).map((f) => Object.assign(f, {str: DEPENDENT_FIELD_STRINGS[type]}));
 });
 Object.keys(EXTRA_RANGES).forEach((type) => {
     FIELDS[type] = FIELDS[type].concat(rangeFields(EXTRA_RANGES[type]));

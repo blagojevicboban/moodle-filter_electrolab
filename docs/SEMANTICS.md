@@ -35,6 +35,7 @@ A wire joins two pins `node:pin` and is undirected. Any number of wires may meet
 | `CAPACITOR`, `INDUCTOR`, `WAVE_SOURCE`, `SWITCH_TIMED` | see section 8 | | Time-dependent parts. |
 | `REGULATOR` | `in`, `gnd`, `out` | see section 13 | Three-terminal voltage regulator (78xx / 79xx). |
 | `BATTERY`, `AUTOTRANSFORMER` | see section 14 | | Real generator and tapped winding. |
+| `VCVS`, `VCCS`, `CCCS` | see section 15 | | Dependent sources. |
 | `NOTE` | - | - | Text only. |
 
 ## 3. Validation (first error wins)
@@ -373,3 +374,19 @@ multiplies the resulting value. The resistor materials of the inspector are `Cu`
 (beta 3950) and `PTC` (alpha 0.05).
 
 Golden corpus `golden-parts` (22 cases) is compared with tolerance 1e-9 + 1e-5 relative between JavaScript and PHP.
+
+## 15. Dependent sources
+
+`engine/dependent.js`, mirrored by `dependent_sources.php`. Pins `cp`, `cn` (control) and `p`, `n` (output).
+
+| Type | Property (default, range) | Model |
+|---|---|---|
+| `VCVS` | `gain` (10, -1e6..1e6) | $V_p - V_n$ = `gain` $(V_{cp} - V_{cn})$; the control pins draw no current. |
+| `VCCS` | `gm` (0.01, -1000..1000 S) | The current `gm` $(V_{cp} - V_{cn})$ flows from `p` through the source to `n`. |
+| `CCCS` | `beta` (100, -1e6..1e6) | `cp`-`cn` is a short that senses the current $I_c$; `beta` $I_c$ flows from `p` through the source to `n`. |
+
+Readings: the voltage $V_p - V_n$, the current from `p` through the source to `n` and their product (negative when the
+source delivers power). The sources are linear and work in DC, transient and AC analysis; an ohmmeter leaves them active.
+Fault injection is not defined for them.
+
+Golden corpus `golden-dependent` (12 cases) is compared with tolerance 1e-9 + 1e-5 relative between JavaScript and PHP.

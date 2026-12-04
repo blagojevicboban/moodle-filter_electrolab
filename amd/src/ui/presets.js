@@ -828,6 +828,32 @@ Object.assign(BUILDERS, {
 {frequency: 50, out: 'v:rl', phasors: ['v:w1', 'v:rl', 'i:am1'], fstart: 1, fstop: 10000, perDecade: 40}),
 });
 
+// Equivalent circuits with dependent sources.
+Object.assign(BUILDERS, {
+'hybrid_pi_ce': () => build('hybrid_pi_ce', [
+    gen('vs', 'Vs', 40, 220, {shape: 0, amplitude: 0.01, frequency: 1000}), cap('ci', 'Ci', 120, 80, 1e-5),
+    res('r1', 'R1', 200, 180, 47000), res('r2', 'R2', 200, 280, 10000), res('rpi', 'rpi', 380, 180, 2855),
+    part('g1', 'VCCS', 'gm', 520, 100, {gm: 0.11}), res('ro', 'ro', 660, 180, 29700), res('rc', 'Rc', 660, 80, 2200),
+    cap('co', 'Co', 780, 40, 1e-5), res('rl', 'RL', 880, 180, 10000), res('re', 'Re', 440, 340, 470),
+    cap('ce', 'Ce', 580, 340, 1e-4), gnd('gnd', 80, 340), gnd('gnd2', 300, 380), gnd('gnd3', 540, 440),
+    gnd('gnd4', 780, 140), gnd('gnd5', 920, 260),
+], ['vs:p>ci:a', 'ci:b>r1:a', 'ci:b>r2:a', 'ci:b>rpi:a', 'ci:b>g1:cp', 'rpi:b>g1:cn', 'g1:cn>g1:n', 'g1:p>ro:a', 'ro:b>g1:n',
+    'g1:p>rc:a', 'rc:b>gnd4:gnd', 'g1:p>co:a', 'co:b>rl:a', 'rl:b>gnd5:gnd', 'g1:n>re:a', 'g1:n>ce:a', 're:b>gnd3:gnd',
+    'ce:b>gnd3:gnd', 'r1:b>gnd2:gnd', 'r2:b>gnd2:gnd', 'vs:n>gnd:gnd'],
+{tstop: 0.004, dt: 5e-6, method: 'trap', ic: 'zero', probes: ['v:vs', 'v:rl']},
+Object.assign({frequency: 1000, out: 'v:rl', phasors: ['v:vs', 'v:rl']}, AMP_AC)),
+'amp_rin_rout': () => build('amp_rin_rout', [
+    gen('vs', 'Vs', 40, 160, {shape: 0, amplitude: 0.1, frequency: 1000}), res('rs', 'RS', 140, 40, 10000),
+    part('s1', 'SWITCH', 'S1', 140, 120, {closed: 1}), res('ri', 'Rin', 260, 160, 10000),
+    part('e1', 'VCVS', 'A', 360, 100, {gain: 100}), res('ro', 'Rout', 500, 40, 1000),
+    part('s2', 'SWITCH', 'S2', 620, 40, {closed: 0}), res('rl', 'RL', 740, 140, 1000), vmeter('vm1', 'Vout', 620, 180),
+    gnd('gnd', 80, 260), gnd('gnd2', 400, 240), gnd('gnd3', 660, 260),
+], ['vs:p>rs:a', 'vs:p>s1:a', 's1:b>rs:b', 'rs:b>ri:a', 'rs:b>e1:cp', 'ri:b>gnd2:gnd', 'e1:cn>gnd2:gnd', 'e1:n>gnd2:gnd',
+    'e1:p>ro:a', 'ro:b>s2:a', 's2:b>rl:a', 'rl:b>gnd3:gnd', 'ro:b>vm1:p', 'vm1:n>gnd3:gnd', 'vs:n>gnd:gnd'],
+{tstop: 0.004, dt: 5e-6, method: 'trap', ic: 'zero', probes: ['v:vs', 'v:ro']},
+{frequency: 1000, out: 'v:vm1', phasors: ['v:vs', 'v:vm1'], fstart: 10, fstop: 100000, perDecade: 20}),
+});
+
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
 export const PRESETS = [
     {id: 'ohms_law', group: 'dc'},
@@ -904,6 +930,8 @@ export const PRESETS = [
     {id: 'opamp_differentiator', group: 'amp'},
     {id: 'opamp_active_lowpass', group: 'amp'},
     {id: 'ce_amplifier', group: 'amp'},
+    {id: 'hybrid_pi_ce', group: 'amp'},
+    {id: 'amp_rin_rout', group: 'amp'},
     {id: 'cs_amplifier', group: 'amp'},
     {id: 'h_bridge', group: 'amp'},
     {id: 'darlington', group: 'amp'},
@@ -928,7 +956,8 @@ export const PRESETS = [
 export const CURRICULUM = [
     {group: 'curriculum_electronics', presets: [
         'diode_forward', 'zener_regulator', 'bjt_fixed_bias', 'mosfet_switch', 'led_switch', 'bjt_divider_bias',
-        'ce_amplifier', 'cs_amplifier', 'opamp_noninverting', 'opamp_inverting', 'opamp_summing', 'opamp_difference',
+        'ce_amplifier', 'hybrid_pi_ce',
+        'amp_rin_rout', 'cs_amplifier', 'opamp_noninverting', 'opamp_inverting', 'opamp_summing', 'opamp_difference',
         'half_wave_rectifier', 'bridge_rectifier',
         'power_supply_full', 'regulator_dropout', 'zener_vs_ic_regulator', 'cmos_inverter', 'cmos_nand', 'cmos_nor', 'darlington',
         'two_stage_ce', 'negative_feedback', 'class_b_pushpull', 'class_ab_pushpull', 'opamp_power_booster',
