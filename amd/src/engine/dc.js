@@ -30,6 +30,9 @@ import {
     THY_TYPES, THY_PINS, THY_DEFAULTS, THY_RANGES, newThyristor, thyristorBranches, triggerThyristor, releaseThyristor,
     readThyristorValues,
 } from './thyristor';
+import {
+    LOGIC_TYPES, LOGIC_PINS, LOGIC_DEFAULTS, LOGIC_RANGES, logicOk, newGate, gateBranches, updateGate, readGate,
+} from './logic';
 import {OPTO_TYPES, OPTO_PINS, OPTO_DEFAULTS, OPTO_RANGES, expandOpto} from './opto';
 import {
     OPAMP_TYPES, OPAMP_PINS, OPAMP_DEFAULTS, OPAMP_RANGES, OPAMP_SWITCHES, opampGain, opampLagFactor, opampNextState,
@@ -74,7 +77,7 @@ export const TYPES = [
     'FUSE', 'LED', 'VOLTMETER', 'AMMETER', 'WATTMETER', 'OHMMETER', 'CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE',
     'SWITCH_TIMED', 'TRANSFORMER', ...OPAMP_TYPES, ...REGULATOR_TYPES, ...SEMI_TYPES,
     ...PART_TYPES, ...DEPENDENT_TYPES, ...THREE_TYPES, ...THY_TYPES,
-    ...OPTO_TYPES,
+    ...OPTO_TYPES, ...LOGIC_TYPES,
 ];
 
 // Parts that carry a measured or source current through a branch row of the MNA matrix.
@@ -125,6 +128,7 @@ const PINS = {
     ...DEPENDENT_PINS,
     ...THY_PINS,
     ...OPTO_PINS,
+    ...LOGIC_PINS,
 };
 
 /**
@@ -161,6 +165,7 @@ const DEFAULT_PROPS = {
     ...DEPENDENT_DEFAULTS,
     ...THY_DEFAULTS,
     ...OPTO_DEFAULTS,
+    ...LOGIC_DEFAULTS,
 };
 
 // Allowed range [min, max] of every numeric property; switch positions must be 0 or 1.
@@ -187,6 +192,7 @@ const RANGES = {
     ...DEPENDENT_RANGES,
     ...THY_RANGES,
     ...OPTO_RANGES,
+    ...LOGIC_RANGES,
 };
 const SWITCH_PROPS = {
     SWITCH: 'closed', SWITCH_SPDT: 'pos', SWITCH_TIMED: 'closed', TRANSFORMER: 'ideal', AUTOTRANSFORMER: 'ideal', OHMMETER: 'mode',
@@ -244,7 +250,7 @@ function checkProps(node) {
     }
     const flags = (THREE_SWITCHES[node.type] || OPAMP_SWITCHES[node.type] || []).concat(sw ? [sw] : []);
     if ((node.type === 'OPAMP' && !opampRailsOk(p)) || (node.type === 'REGULATOR' && !regulatorOk(p)) ||
-            !derivedOk(node.type, p)) {
+            (node.type === 'LOGIC_GATE' && !logicOk(p)) || !derivedOk(node.type, p)) {
         return 'bad_prop';
     }
     return flags.some((key) => p[key] !== 0 && p[key] !== 1) ? 'bad_prop' : null;
@@ -775,7 +781,25 @@ function stampThyristor(ctx, node, net, p) {
 }
 
 /**
- * Stamp a transformer, thyristor, triac or diac.
+ * Stamp the output of a logic gate and the pull-ups of its TTL inputs; with all sources zeroed only the resistances.
+ *
+ * @param {object} ctx solver context {a, b, thy, zero}
+ * @param {object} node circuit node
+ * @param {Function} net net index of a pin
+ * @param {object} p properties
+ */
+function stampGate(ctx, node, net, p) {
+    const st = ctx.thy ? ctx.thy.get(node.id) : newGate();
+    for (const branch of gateBranches(p, st)) {
+        stampConductance(ctx.a, net(branch.pin), 0, branch.g);
+        if (!ctx.zero) {
+            stampCurrent(ctx.b, net(branch.pin), 0, branch.g * branch.v);
+        }
+    }
+}
+
+/**
+ * Stamp a transformer, thyristor, triac, diac or logic gate.
  *
  * @param {object} ctx solver context
  * @param {object} node circuit node
@@ -788,6 +812,8 @@ function stampCoupled(ctx, node, net, p) {
         stampTransformer(ctx, node, net);
     } else if (THY_TYPES.includes(node.type)) {
         stampThyristor(ctx, node, net, p);
+    } else if (node.type === 'LOGIC_GATE') {
+        stampGate(ctx, node, net, p);
     } else {
         return false;
     }
@@ -1337,6 +1363,22 @@ function collectThyristor(out, ctx, node) {
 }
 
 /**
+ * Readings of a logic gate, added to the result.
+ *
+ * @param {object} out result, mutated
+ * @param {object} ctx {pinNet, sol, thy}
+ * @param {object} node circuit node
+ */
+function collectGate(out, ctx, node) {
+    const r = readGate(propsOf(node), ctx.thy.get(node.id), (pin) => netVoltage(ctx.sol, ctx.pinNet.get(node.id + ':' + pin)));
+    out.voltages[node.id] = round6(r.v);
+    out.currents[node.id] = round9(r.i);
+    out.powers[node.id] = round9(r.v * r.i);
+    out.gates = out.gates || {};
+    out.gates[node.id] = {inputs: r.inputs, output: r.output, vout: round6(r.v)};
+}
+
+/**
  * Extract component voltages, currents, powers, pin potentials and part states from a converged solution.
  *
  * @param {object} circuit validated DC circuit
@@ -1355,6 +1397,10 @@ function collectResults(circuit, ctx) {
     for (const node of circuit.nodes) {
         if (THY_TYPES.includes(node.type)) {
             collectThyristor(out, ctx, node);
+            continue;
+        }
+        if (node.type === 'LOGIC_GATE') {
+            collectGate(out, ctx, node);
             continue;
         }
         if (node.type === 'OHMMETER') {
@@ -1518,7 +1564,23 @@ function updateStates(circuit, setup, sol, states) {
             }
         }
     }
+    changed = updateGates(circuit, setup, sol, states) || changed;
     return updateThyristors(circuit, setup, sol, states, changed);
+}
+
+/**
+ * Let the first logic gate whose input levels changed take them over. One gate per pass, so that cross-coupled gates
+ * settle in a fixed order.
+ *
+ * @param {object} circuit validated circuit
+ * @param {object} setup result of prepare()
+ * @param {number[]} sol solution vector
+ * @param {object} states {thy}: mutated
+ * @returns {boolean} whether a state changed
+ */
+function updateGates(circuit, setup, sol, states) {
+    return circuit.nodes.some((node) => node.type === 'LOGIC_GATE' && updateGate(propsOf(node), states.thy.get(node.id),
+        (pin) => netVoltage(sol, setup.pinNet.get(node.id + ':' + pin))));
 }
 
 /**
@@ -1532,7 +1594,7 @@ function updateStates(circuit, setup, sol, states) {
  * @returns {boolean} whether any state changed
  */
 function updateThyristors(circuit, setup, sol, states, before) {
-    const parts = circuit.nodes.filter((n) => states.thy.has(n.id)).map((node) => ({
+    const parts = circuit.nodes.filter((n) => THY_TYPES.includes(n.type)).map((node) => ({
         id: node.id,
         type: node.type,
         p: propsOf(node),
@@ -1725,7 +1787,9 @@ export function newStates(circuit) {
         SEMI_PINS[n.type].length === 3 ? [0, 0] : [0]]));
     const ops = new Map(circuit.nodes.filter((n) => n.type === 'OPAMP').map((n) => [n.id, 0]));
     const regs = new Map(circuit.nodes.filter((n) => n.type === 'REGULATOR').map((n) => [n.id, REG_ON]));
+    // The states of the thyristors, triacs, diacs and logic gates.
     const thy = new Map(circuit.nodes.filter((n) => THY_TYPES.includes(n.type)).map((n) => [n.id, newThyristor()]));
+    circuit.nodes.filter((n) => LOGIC_TYPES.includes(n.type)).forEach((n) => thy.set(n.id, newGate()));
     return {leds, fuses, nl, ops, regs, thy, blocked: new Set()};
 }
 
@@ -1922,6 +1986,9 @@ export function runCase(testCase) {
     }
     if (res.thyristors) {
         out.thyristors = res.thyristors;
+    }
+    if (res.gates) {
+        out.gates = res.gates;
     }
     return out;
 }

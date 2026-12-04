@@ -27,10 +27,12 @@ import {routeDc, pinDirection, dcNets} from './dcroute';
 import {TYPES, propsOf} from '../engine/dc';
 import {SEMI_TYPES} from '../engine/semi';
 import {THY_TYPES} from '../engine/thyristor';
+import {LOGIC_KINDS, LOGIC_FAMILIES} from '../engine/logic';
 import {OPTO_TYPES, LED_MODELS, ldrResistance} from '../engine/opto';
 import {resistanceAt, inductanceOf} from '../engine/parts';
 import {
-    drawSemiSymbol, drawReactiveSymbol, drawOpampSymbol, drawRegulatorSymbol, drawThyristorSymbol, drawOptoSymbol, formatSI,
+    drawSemiSymbol, drawReactiveSymbol, drawOpampSymbol, drawRegulatorSymbol, drawThyristorSymbol, drawOptoSymbol,
+    drawGateSymbol, formatSI,
 } from './symbols';
 import {t} from './strings';
 
@@ -470,6 +472,8 @@ export class Canvas {
             this.drawSemi(g, node, w, h, res);
         } else if (THY_TYPES.includes(node.type)) {
             this.drawThyristor(g, node, h, res);
+        } else if (node.type === 'LOGIC_GATE') {
+            this.drawGate(g, node, h, res);
         } else if (OPTO_TYPES.includes(node.type)) {
             this.drawOpto(g, node, h, res);
         } else if (['CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE'].includes(node.type)) {
@@ -530,6 +534,23 @@ export class Canvas {
         if (info) {
             this.text(g, 30, h + 12, t('thy_' + info.state) + (on ? ' · ' + formatAmps(info.ia) : ''), 'electrolab-dc-readout');
         }
+    }
+
+    /**
+     * Draw a logic gate with its function, family, input levels and output voltage.
+     *
+     * @param {Element} g node group
+     * @param {object} node circuit node
+     * @param {number} h height
+     * @param {object|null} res solver result when its status is ok
+     */
+    drawGate(g, node, h, res) {
+        const p = propsOf(node);
+        drawGateSymbol(g, p.kind);
+        this.text(g, 40, 48, LOGIC_FAMILIES[p.family] || '', 'electrolab-dc-readout');
+        const info = res && res.gates ? res.gates[node.id] : null;
+        const reading = info ? info.inputs.join('') + ' \u2192 ' + info.output + ' \u00b7 ' + formatVolts(info.vout) : '';
+        this.text(g, 40, h + 12, (LOGIC_KINDS[p.kind] || '') + (reading ? ' ' + reading : ''), 'electrolab-dc-readout');
     }
 
     /**

@@ -488,3 +488,23 @@ potentiometer.
 - Faults: `open` and `short` for LDR, photodiode and phototransistor.
 - LED colour models (inspector): red 1.8 V, yellow 2.0 V, green 2.1 V, blue 3.0 V, white 3.1 V, infrared 1.2 V.
 - Golden corpus: tests/fixtures/golden-opto.
+
+## 20. Logic gate with voltage levels
+
+`LOGIC_GATE`, pins `a`, `b`, `y`: `kind` 0 NOT (only `a`), 1 AND, 2 OR, 3 NAND (default), 4 NOR, 5 XOR, 6 XNOR;
+`family` 0 74HC (default), 1 74LS, 2 4000; `vcc` 5 V (74HC 2 to 6, 74LS 4.5 to 5.5, 4000 3 to 15). There are no supply
+pins; all voltages are against ground.
+
+| Family | VIL / VIH | VOL / VOH (open output) | Output resistance low / high | Inputs |
+| --- | --- | --- | --- | --- |
+| 74HC | 0.3 vcc / 0.7 vcc | 0 / vcc | 50 / 50 Ω | draw no current |
+| 74LS | 0.8 / 2.0 V | 0.25 V / vcc - 1.6 V | 25 / 120 Ω | 11.5 kΩ to vcc (an open input reads high) |
+| 4000 | 0.3 vcc / 0.7 vcc | 0 / vcc | 400 / 400 Ω | draw no current |
+
+- Every input has a logic level that starts at 0, changes at VIH (to 1) or VIL (to 0) and is kept in between, so a
+  transient run shows hysteresis. In the state loop one gate per pass takes over new levels, in the order of the nodes.
+- A loop without a stable state (an inverter fed by itself) ends after the iteration limit with the last solution.
+- Results: `voltages` and `currents` are those of the output; `gates[ID] = {inputs, output, vout}`, where an input is
+  `0`, `1` or `x` (between the thresholds).
+- AC analysis reports `nonlinear_ac`. There is no propagation delay.
+- Golden corpus: tests/fixtures/golden-logic.
