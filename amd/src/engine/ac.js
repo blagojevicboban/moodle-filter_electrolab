@@ -36,7 +36,7 @@ const G_CLOSED = 1000;
 const PIVOT_EPS = 1e-30;
 const ONE_OVER_SQRT2 = Math.SQRT1_2;
 // Parts that cannot be linearised (piecewise linear or state models without a small-signal form).
-const NONLINEAR = ['LED', 'SCR', 'TRIAC', 'DIAC'];
+const NONLINEAR = ['LED', 'SCR', 'TRIAC', 'DIAC', 'LOGIC_GATE'];
 // Parts that need the DC operating point before the small-signal analysis.
 const BIASED = ['DIODE', 'SCHOTTKY', 'ZENER', 'PHOTODIODE', 'NPN', 'PNP', 'NMOS', 'PMOS', 'NJFET', 'PJFET', 'OPAMP', 'REGULATOR'];
 // Line pairs of the line voltages of a three-phase part.

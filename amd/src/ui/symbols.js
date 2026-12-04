@@ -73,6 +73,24 @@ function drawLight(g, x, y) {
 }
 
 /**
+ * Draw a logic gate as a rectangle with its function sign (IEC), the second input only when the gate has two.
+ *
+ * @param {Element} g node group
+ * @param {number} kind 0 NOT, 1 AND, 2 OR, 3 NAND, 4 NOR, 5 XOR, 6 XNOR
+ */
+export function drawGateSymbol(g, kind) {
+    const stroke = (d) => el('path', {'d': d, 'class': 'electrolab-dc-stroke', 'fill': 'none'}, g);
+    const inverted = [0, 3, 4, 6].includes(kind);
+    stroke('M0,20 H20 M' + (inverted ? 68 : 60) + ',30 H80' + (kind === 0 ? '' : ' M0,40 H20'));
+    el('rect', {'x': 20, 'y': 6, 'width': 40, 'height': 48, 'class': 'electrolab-body'}, g);
+    if (inverted) {
+        el('circle', {'cx': 64, 'cy': 30, 'r': 4, 'class': 'electrolab-body'}, g);
+    }
+    const sign = el('text', {'x': 40, 'y': 28, 'text-anchor': 'middle', 'class': 'electrolab-type'}, g);
+    sign.textContent = ['1', '&', '\u22651', '&', '\u22651', '=1', '=1'][kind];
+}
+
+/**
  * Draw a light dependent resistor, phototransistor or optocoupler.
  *
  * @param {Element} g node group

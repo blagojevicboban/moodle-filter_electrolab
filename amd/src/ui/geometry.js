@@ -58,6 +58,7 @@ const SIZES = {
     PHOTODIODE: {w: 80, h: 40},
     PHOTOTRANSISTOR: {w: 60, h: 80},
     OPTOCOUPLER: {w: 80, h: 80},
+    LOGIC_GATE: {w: 80, h: 60},
     PMOS: {w: 60, h: 80},
     CAPACITOR: {w: 80, h: 40},
     INDUCTOR: {w: 80, h: 40},
@@ -97,6 +98,7 @@ const PIN_POSITIONS = {
     PJFET: {g: {x: 0, y: 40}, d: {x: 40, y: 0}, s: {x: 40, y: 80}},
     PHOTOTRANSISTOR: {c: {x: 40, y: 0}, e: {x: 40, y: 80}},
     OPTOCOUPLER: {a: {x: 0, y: 20}, k: {x: 0, y: 60}, c: {x: 80, y: 20}, e: {x: 80, y: 60}},
+    LOGIC_GATE: {a: {x: 0, y: 20}, b: {x: 0, y: 40}, y: {x: 80, y: 30}},
     // Main terminals on the sides, gate below.
     SCR: {a: {x: 0, y: 20}, k: {x: 80, y: 20}, g: {x: 60, y: 60}},
     TRIAC: {mt2: {x: 0, y: 20}, mt1: {x: 80, y: 20}, g: {x: 60, y: 60}},

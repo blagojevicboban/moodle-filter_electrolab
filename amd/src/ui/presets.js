@@ -1021,6 +1021,19 @@ Object.assign(BUILDERS, {
     'vm1:p>ok1:c', 'vm1:n>ok1:e', 'v1:n>gnd:gnd', 'v2:n>gnd3:gnd']),
 });
 
+// Voltage levels of the logic families.
+const logicGate = (id, label, x, y, kind, family) => part(id, 'LOGIC_GATE', label, x, y, {kind, family, vcc: 5});
+Object.assign(BUILDERS, {
+'logic_levels': () => swept(build('logic_levels', [
+    vsrc('v1', 'V1', 40, 180, 5), pot('rv', 'RV', 100, 40, 1000), vmeter('vm0', 'Vin', 100, 280),
+    logicGate('u1', 'HC', 320, 40, 0, 0), logicGate('u2', 'LS', 320, 160, 0, 1), logicGate('u3', 'CD', 320, 280, 0, 2),
+    vmeter('vm1', 'V HC', 480, 60), vmeter('vm2', 'V LS', 480, 180), vmeter('vm3', 'V 4000', 480, 300),
+    gnd('gnd', 60, 380), gnd('gnd2', 540, 380),
+], ['v1:p>rv:a', 'rv:b>gnd:gnd', 'v1:n>gnd:gnd', 'rv:w>vm0:p', 'vm0:n>gnd:gnd', 'rv:w>u1:a', 'rv:w>u2:a', 'rv:w>u3:a',
+    'u1:y>vm1:p', 'u2:y>vm2:p', 'u3:y>vm3:p', 'vm1:n>gnd2:gnd', 'vm2:n>gnd2:gnd', 'vm3:n>gnd2:gnd']),
+{source: 'rv', start: 0, stop: 1, step: 0.01, x: 'n:rv:w', y: ['n:u1:y', 'n:u2:y']}),
+});
+
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
 export const PRESETS = [
     {id: 'ohms_law', group: 'dc'},
@@ -1083,6 +1096,7 @@ export const PRESETS = [
     {id: 'cmos_inverter', group: 'semi'},
     {id: 'cmos_nand', group: 'semi'},
     {id: 'cmos_nor', group: 'semi'},
+    {id: 'logic_levels', group: 'semi'},
     {id: 'rc_charge', group: 'tran'},
     {id: 'rc_discharge', group: 'tran'},
     {id: 'rl_rise', group: 'tran'},
@@ -1152,7 +1166,8 @@ export const CURRICULUM = [
         'ce_amplifier', 'hybrid_pi_ce',
         'amp_rin_rout', 'cs_amplifier', 'opamp_noninverting', 'opamp_inverting', 'opamp_summing', 'opamp_difference',
         'half_wave_rectifier', 'bridge_rectifier',
-        'power_supply_full', 'regulator_dropout', 'zener_vs_ic_regulator', 'cmos_inverter', 'cmos_nand', 'cmos_nor', 'darlington',
+        'power_supply_full', 'regulator_dropout', 'zener_vs_ic_regulator', 'cmos_inverter', 'cmos_nand', 'cmos_nor', 'logic_levels',
+        'darlington',
         'two_stage_ce', 'negative_feedback', 'class_b_pushpull', 'class_ab_pushpull', 'opamp_power_booster',
     ]},
     {group: 'curriculum_fee1', presets: [

@@ -38,6 +38,7 @@ import {downloadSvg, downloadPng} from './exporter';
 import {validateCircuit, solveCircuit, TYPES, pinsOf, propsOf} from '../engine/dc';
 import {SEMI_TYPES, SEMI_DEFAULTS, SEMI_RANGES, SEMI_MODELS} from '../engine/semi';
 import {THY_TYPES, THY_DEFAULTS, THY_RANGES, THY_MODELS} from '../engine/thyristor';
+import {LOGIC_KINDS, LOGIC_FAMILIES, LOGIC_DEFAULTS, LOGIC_RANGES} from '../engine/logic';
 import {OPTO_TYPES, OPTO_DEFAULTS, OPTO_RANGES, OPTO_MODELS, LED_MODELS} from '../engine/opto';
 import {THREE_TYPES, THREE_DEFAULTS, THREE_RANGES} from '../engine/three';
 import {OPAMP_TYPES, OPAMP_DEFAULTS, OPAMP_RANGES} from '../engine/opamp';
@@ -105,6 +106,7 @@ const DEFAULTS = {
     SCR: {label: 'T', props: Object.assign({model: 'C106D'}, THY_DEFAULTS.SCR, THY_MODELS.SCR.C106D)},
     TRIAC: {label: 'TR', props: Object.assign({model: 'BT136'}, THY_DEFAULTS.TRIAC, THY_MODELS.TRIAC.BT136)},
     DIAC: {label: 'DI', props: Object.assign({model: 'DB3'}, THY_DEFAULTS.DIAC)},
+    LOGIC_GATE: {label: 'U', props: Object.assign({}, LOGIC_DEFAULTS.LOGIC_GATE)},
     PHOTODIODE: {label: 'PD', props: Object.assign({model: 'BPW34'}, SEMI_DEFAULTS.PHOTODIODE)},
     LDR: {label: 'LDR', props: Object.assign({model: 'GL5528'}, OPTO_DEFAULTS.LDR)},
     PHOTOTRANSISTOR: {label: 'PT', props: Object.assign({model: 'SFH309'}, OPTO_DEFAULTS.PHOTOTRANSISTOR)},
@@ -212,6 +214,10 @@ OPTO_TYPES.forEach((type) => {
         key, str: OPTO_FIELD_STRINGS[key], min: OPTO_RANGES[type][key][0], max: OPTO_RANGES[type][key][1], step: 'any',
     }));
 });
+
+FIELDS.LOGIC_GATE = [
+    {key: 'vcc', str: 'prop_vcc', min: LOGIC_RANGES.LOGIC_GATE.vcc[0], max: LOGIC_RANGES.LOGIC_GATE.vcc[1], step: 0.5},
+];
 
 const REGULATOR_FIELD_STRINGS = {vout: 'prop_vout', vdrop: 'prop_vdrop', iq: 'prop_iq', ilim: 'prop_ilim'};
 FIELDS.REGULATOR = Object.keys(REGULATOR_RANGES.REGULATOR).map((key) => ({
@@ -1262,6 +1268,12 @@ export class Workspace {
      * @returns {object[]} selects for the inspector template
      */
     selectsOf(node, p) {
+        if (node.type === 'LOGIC_GATE') {
+            return [['kind', 'prop_gate_kind', LOGIC_KINDS], ['family', 'prop_gate_family', LOGIC_FAMILIES]].map(
+                ([key, label, names]) => ({
+                    key, label: t(label), options: names.map((name, i) => ({value: i, label: name, selected: p[key] === i})),
+                }));
+        }
         if (node.type === 'OHMMETER') {
             return [{
                 key: 'mode', label: t('prop_meter_mode'),
