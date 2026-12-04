@@ -28,6 +28,7 @@ import {runTransient, validateOptions, signal, measure, valueAt} from '../engine
 import {THREE_TYPES, threeProps} from '../engine/three';
 import {isTransformer} from '../engine/parts';
 import {formatSI} from './symbols';
+import {drawPlot} from './plot';
 import {t} from './strings';
 
 export const DYNAMIC = ['CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE', 'SWITCH_TIMED'];
@@ -211,6 +212,7 @@ export class Scope {
             methods: ['be', 'trap'].map((m) => ({value: m, label: t('scope_method_' + m), selected: s.method === m})),
             initials: ['zero', 'dc', 'explicit'].map((m) => ({value: m, label: t('scope_ic_' + m), selected: s.ic === m})),
             plotLabel: t('scope_plot_label'),
+            xy: !!s.xy,
         };
         try {
             const {html, js} = await Templates.renderForPromise('filter_electrolab/scope', context);
@@ -351,6 +353,10 @@ export class Scope {
         ctx.clearRect(0, 0, width, height);
         ctx.font = '11px sans-serif';
         const traces = this.traces();
+        if (this.settings.xy && traces.length > 1) {
+            this.drawXy(canvas, traces);
+            return;
+        }
         const tmax = this.settings.tdiv > 0 ? this.settings.tdiv * GRID_X : this.settings.tstop;
         this.plot = {box, tmax};
         ctx.strokeStyle = ink;
@@ -384,6 +390,21 @@ export class Scope {
         });
         this.drawCursors(ctx, box, tmax, ink);
         canvas.setAttribute('aria-label', t('scope_plot_label'));
+    }
+
+    /**
+     * XY mode: the first probe on the horizontal axis, the others (of the unit of the second) on the vertical one.
+     *
+     * @param {HTMLCanvasElement} canvas plot
+     * @param {object[]} traces probes that are switched on
+     */
+    drawXy(canvas, traces) {
+        const [first, ...others] = traces;
+        const series = others.filter((tr) => tr.unit === others[0].unit)
+            .map((tr) => ({x: first.y, y: tr.y, colour: tr.colour, dash: tr.dash}));
+        this.plot = null;
+        drawPlot(canvas, {series, xUnit: first.unit, yUnit: others[0].unit});
+        canvas.setAttribute('aria-label', t('scope_xy_label', {x: first.label, y: others[0].label}));
     }
 
     /**
@@ -477,6 +498,10 @@ export class Scope {
         }
         target.textContent = '';
         const [a, b] = this.cursors;
+        // The cursors measure along the time axis, which the XY mode does not have.
+        if (this.settings.xy && this.traces().length > 1) {
+            return;
+        }
         if (a === null) {
             target.textContent = t('scope_hint');
             return;
@@ -581,6 +606,8 @@ export class Scope {
             if (field.checked && tran.probes.length < MAX_PROBES) {
                 tran.probes.push(spec);
             }
+        } else if (key === 'xy') {
+            tran.xy = field.checked;
         } else if (key === 'method' || key === 'ic') {
             tran[key] = field.value;
         } else if (key === 'tstop' || key === 'dt' || key === 'tdiv') {

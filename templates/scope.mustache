@@ -61,6 +61,10 @@
         <input type="number" step="any" min="0" class="form-control form-control-sm" data-scope="vdiv">
     </label>
 </div>
+<label class="electrolab-check">
+    <input type="checkbox" data-scope="xy" {{#xy}}checked{{/xy}}>
+    <span>{{#str}} scope_xy, filter_electrolab {{/str}}</span>
+</label>
 <p class="electrolab-scope-error text-danger" data-region="scope-error" role="alert"></p>
 <fieldset class="electrolab-scope-probes">
     <legend>{{#str}} scope_probes, filter_electrolab {{/str}}</legend>

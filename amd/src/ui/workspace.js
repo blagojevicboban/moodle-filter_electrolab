@@ -25,6 +25,8 @@ import Templates from 'core/templates';
 import Notification from 'core/notification';
 import {Canvas} from './canvas';
 import {Scope, DYNAMIC} from './scope';
+import {SweepPanel} from './sweeppanel';
+import {TablePanel} from './tablepanel';
 import {AcPanel, isAc, settingsOf as acSettings} from './acpanel';
 import {analyzeAc} from '../engine/ac';
 import {History} from './history';
@@ -277,11 +279,15 @@ export class Workspace {
             return;
         }
         this.regions = {};
-        ['canvas', 'inspector', 'analysis', 'scope', 'ac', 'status', 'fault'].forEach((name) => {
+        ['canvas', 'inspector', 'analysis', 'scope', 'ac', 'sweep', 'table', 'status', 'fault'].forEach((name) => {
             this.regions[name] = this.root.querySelector(`[data-region="${name}"]`);
         });
         this.scope = this.regions.scope ? new Scope(this.regions.scope, {onSettings: (tran) => this.setTran(tran)}) : null;
         this.ac = this.regions.ac ? new AcPanel(this.regions.ac, {onSettings: (ac) => this.setAc(ac)}) : null;
+        this.sweep = this.regions.sweep ?
+            new SweepPanel(this.regions.sweep, {onSettings: (value) => this.setPanel('dcsweep', value)}) : null;
+        this.table = this.regions.table ?
+            new TablePanel(this.regions.table, {onSettings: (value) => this.setPanel('table', value)}) : null;
         this.scopeTimer = 0;
         this.canvas = new Canvas(this.regions.canvas, {
             editable: this.editable,
@@ -419,6 +425,12 @@ export class Workspace {
             if (this.ac) {
                 this.ac.update(this.circuit).catch(Notification.exception);
             }
+            if (this.sweep) {
+                this.sweep.update(this.circuit).catch(Notification.exception);
+            }
+            if (this.table) {
+                this.table.update(this.circuit, this.result).catch(Notification.exception);
+            }
         }, 120);
     }
 
@@ -446,6 +458,22 @@ export class Workspace {
         }
         this.circuit.meta = Object.assign({}, this.circuit.meta, {ac});
         this.commit();
+    }
+
+    /**
+     * Save the settings of the characteristic panel or the measurement table in the circuit. In a read-only drawing they
+     * are kept only in the page, so that the panels work there too.
+     *
+     * @param {string} key meta key
+     * @param {object} value settings
+     */
+    setPanel(key, value) {
+        this.circuit.meta = Object.assign({}, this.circuit.meta, {[key]: value});
+        if (this.editable || this.lockable) {
+            this.commit();
+        } else {
+            this.updateScope();
+        }
     }
 
     /**

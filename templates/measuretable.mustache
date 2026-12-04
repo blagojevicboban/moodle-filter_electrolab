@@ -1,0 +1,75 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template filter_electrolab/measuretable
+
+    The measurement table: the choice of columns, the recorded rows, their graph and the downloads.
+
+    Example context (json):
+    {
+        "open": true,
+        "plotLabel": "Graph of the table",
+        "choices": [{"spec": "v:vm1", "label": "V(VM1)", "checked": true, "disabled": false}],
+        "heads": ["V(VM1)"],
+        "rows": [{"index": 0, "number": 1, "cells": ["5 V"]}],
+        "hasRows": true, "hasGraph": false, "full": false
+    }
+}}
+<details {{#open}}open{{/open}}>
+    <summary class="electrolab-heading">{{#str}} table_title, filter_electrolab {{/str}}</summary>
+    <fieldset class="electrolab-scope-probes">
+        <legend>{{#str}} table_columns, filter_electrolab {{/str}}</legend>
+        {{#choices}}
+        <label class="electrolab-check">
+            <input type="checkbox" data-column="{{spec}}" {{#checked}}checked{{/checked}} {{#disabled}}disabled{{/disabled}}>
+            <span>{{label}}</span>
+        </label>
+        {{/choices}}
+    </fieldset>
+    <button type="button" class="btn btn-primary btn-sm" data-table-action="record" {{#full}}disabled{{/full}}>{{#str}} table_record, filter_electrolab {{/str}}</button>
+    {{#hasRows}}
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-table-action="clear">{{#str}} table_clear, filter_electrolab {{/str}}</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-table-action="csv">{{#str}} export_csv, filter_electrolab {{/str}}</button>
+    {{/hasRows}}
+    {{#hasGraph}}
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-table-action="png">{{#str}} export_graph, filter_electrolab {{/str}}</button>
+    {{/hasGraph}}
+    <p class="electrolab-scope-error text-danger" data-region="table-error" role="alert"></p>
+    {{#hasRows}}
+    <table class="table table-sm electrolab-table">
+        <thead>
+            <tr>
+                <th scope="col">#</th>
+                {{#heads}}<th scope="col">{{.}}</th>{{/heads}}
+                <th scope="col"><span class="sr-only visually-hidden">{{#str}} table_remove, filter_electrolab {{/str}}</span></th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#rows}}
+            <tr>
+                <th scope="row">{{number}}</th>
+                {{#cells}}<td>{{.}}</td>{{/cells}}
+                <td><button type="button" class="btn btn-link btn-sm" data-table-action="remove" data-index="{{index}}">{{#str}} table_remove, filter_electrolab {{/str}}</button></td>
+            </tr>
+            {{/rows}}
+        </tbody>
+    </table>
+    {{/hasRows}}
+    {{#hasGraph}}
+    <canvas class="electrolab-scope-plot electrolab-sweep-plot" role="img" aria-label="{{plotLabel}}"></canvas>
+    {{/hasGraph}}
+</details>

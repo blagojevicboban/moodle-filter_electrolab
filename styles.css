@@ -333,6 +333,15 @@
     cursor: crosshair;
 }
 
+[data-region="sweep-readout"] p {
+    margin: 0;
+}
+
+.electrolab-sweep-plot {
+    height: 340px;
+    margin-top: 0.5rem;
+}
+
 .electrolab-scope-cursors {
     margin: 0.4rem 0;
     font-size: 0.9rem;

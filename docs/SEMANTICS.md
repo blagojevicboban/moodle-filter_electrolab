@@ -390,3 +390,31 @@ source delivers power). The sources are linear and work in DC, transient and AC 
 Fault injection is not defined for them.
 
 Golden corpus `golden-dependent` (12 cases) is compared with tolerance 1e-9 + 1e-5 relative between JavaScript and PHP.
+
+## 16. DC sweep and characteristics
+
+`engine/dcsweep.js`, mirrored by `dcsweep_simulator.php`. Settings: `source`, `start`, `stop`, `step` and optionally
+`param` = {`id`, `values`}.
+
+| Part that can be stepped | Quantity | Range |
+|---|---|---|
+| `VOLTAGE_SOURCE` | `voltage` | 0..100 V |
+| `CURRENT_SOURCE` | `current` | 0..10 A |
+| `POTENTIOMETER` | `position` | 0..1 |
+| `BATTERY` | `emf` | 0..100 V |
+
+- The values are `start + k step` for k = 0 .. floor((stop - start) / step + 1e-9), rounded to 12 decimals and kept inside
+  the range. At most 2000 points; the step has the sign of `stop - start`. Errors: `bad_sweep`, `too_many_points`.
+- `param` names another part of the same kind of list with 1 to 10 values; every value gives one curve.
+- Each point is a DC operating point (sections 4, 7 and 11). Its states (fuses, LEDs, op-amp and regulator regions,
+  junction voltages) are the starting states of the next point, so a blown fuse stays blown and a comparator keeps its
+  hysteresis. A point that fails is solved once more from fresh states; if it still fails the sweep ends with that status.
+  Every curve starts from fresh states.
+- Signals: `x` (the stepped quantity), `v:ID`, `i:ID`, `p:ID`, `n:ID:PIN` (pin voltage) and `semi:ID:KEY`.
+- Measurements on y(x), interpolated linearly, using the first place that matches: `at` (y where x = at), `slope` (dy/dx
+  there), `crossing` (x where y = level), `min`, `max`. A value that does not exist on the curve is null.
+- The settings of the characteristic panel are stored in `meta.dcsweep` (also `x`, up to four `y`, `logy` and `load` =
+  {`v`, `r`}); the measurement table in `meta.table` = {`columns`: signals (up to 6), `rows`: [{`set`: value by part id,
+  `values`}] (up to 100)}. `set` holds source values, potentiometer positions and switch positions at the time of the reading.
+
+Golden corpus `golden-sweep` (23 cases) is compared with tolerance 1e-9 + 1e-5 relative between JavaScript and PHP.
