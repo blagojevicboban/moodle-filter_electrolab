@@ -31,21 +31,6 @@ maintainera da li je to u opsegu ElectroLab-a.
 Predlog (2026-12-04) za unapređenje crtanja i preglednosti šema u oba plugina (`filter_electrolab` i `filter_logiclab`),
 bez teških eksternih zavisnosti (čist JS/SVG, 100 % kompatibilno sa Moodle AMD i postojećim presetima / `qtype` ocenjivanjem).
 
-### E2: Spojnice (čvorovi za grananje) i ortogonalni A\* ruter (M) **[dizajn]**
-
-- **Spojnica (`NODE` / `WIRE_NODE`)**: pasivni jednopinski čvor (mala puna tačka na `GRID = 20`, bez okvira).
-  - **Automatski UX**: spuštanje nove žice na postojeću žicu (ili pokretanje grane sa žice) automatski ubacuje spojnicu
-    na najbližu tačku mreže i deli postojeću žicu na dva segmenta; brisanjem suvišne grane može da se stopi nazad.
-  - **Ručno**: dostupna i u paleti za pravljenje sabirnica (+Vcc / GND rail) i paralelnih grana.
-  - **Motor**: u `engine/dc.js` / `ac.js` / `tran.js` nema otpora ni dodatnih jednačina (sve žice na istom pinu su isti
-    net); ne menja `qtype` ocenjivanje.
-- **Ortogonalni A\* ruter na retkoj mreži kanala** (zamena za fiksne 1/2-kanalne kandidate u `ui/dcroute.js`, bez
-  WASM/`libavoid-js`/`elkjs`): čvorovi su preseci X/Y linija pinova i margina oko komponenata (~20×20 tačaka, `<1 ms`),
-  podržava proizvoljan broj skretanja, izbegava tela komponenata, kažnjava skretanja, ukrštanja i preklapanje različitih
-  net-ova. Deljeni modul za `electrolab` i `logiclab`.
-- **Vizuelno**: automatske tačke spoja (*junction dots*) na grananjima istog net-a; opciono luk (*bridge/hop*) pri
-  ukrštanju različitih net-ova.
-
 ### E3: Multiline / ručni prelomi žica (`waypoints`, M)
 
 - **Hibridni model**: auto-ruter ostaje podrazumevan (brzo prevlačenje od pina do pina), a korisnik opciono može ručno

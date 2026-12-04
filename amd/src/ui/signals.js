@@ -99,7 +99,7 @@ export function labelOf(circuit, spec, source = '') {
  */
 export function signalList(circuit, extra = []) {
     const out = [];
-    circuit.nodes.filter((n) => !['GROUND', 'NOTE', 'OHMMETER', 'TRANSFORMER', 'AUTOTRANSFORMER'].includes(n.type) &&
+    circuit.nodes.filter((n) => !['GROUND', 'JUNCTION', 'NOTE', 'OHMMETER', 'TRANSFORMER', 'AUTOTRANSFORMER'].includes(n.type) &&
             !n.type.startsWith('THREE_')).forEach((n) => {
         if (SEMI_SIGNALS[n.type]) {
             SEMI_SIGNALS[n.type].forEach((key) => out.push('semi:' + n.id + ':' + key));

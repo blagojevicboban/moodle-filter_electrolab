@@ -614,6 +614,7 @@ $string['type_FREQ_COUNTER'] = 'Frequency counter';
 $string['type_FUSE'] = 'Fuse';
 $string['type_GROUND'] = 'Ground (0 V)';
 $string['type_INDUCTOR'] = 'Inductor';
+$string['type_JUNCTION'] = 'Junction';
 $string['type_LAMP'] = 'Lamp';
 $string['type_LCR_METER'] = 'LCR meter';
 $string['type_LDR'] = 'Light dependent resistor (LDR)';

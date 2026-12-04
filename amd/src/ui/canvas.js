@@ -23,7 +23,8 @@
  */
 
 import {sizeOf, baseSizeOf, pinPositions, rotationOf, rotationTransform, rotatePoint, GRID} from './geometry';
-import {routeDc, pinDirection, dcNets} from './dcroute';
+import {routeAll, junctionDots, pinDirection, dcNets} from './dcroute';
+import {nearestOnPath} from './junctions';
 import {TYPES, propsOf} from '../engine/dc';
 import {SEMI_TYPES} from '../engine/semi';
 import {THY_TYPES} from '../engine/thyristor';
@@ -144,10 +145,14 @@ function wireShownValue(wire, result) {
     return '';
 }
 
+// Movement in circuit units after which a press on a wire starts a branch.
+const BRANCH_DISTANCE = 8;
+
 export class Canvas {
     /**
      * @param {Element} host element that will contain the svg
-     * @param {object} options editable flag and callbacks onToggle, onMove, onConnect, onSelect, onDelete, onNudge, onRotate
+     * @param {object} options editable flag and callbacks onToggle, onMove, onConnect, onSelect, onDelete, onNudge, onRotate,
+     *     onBranch
      */
     constructor(host, options) {
         this.host = host;
@@ -276,31 +281,41 @@ export class Canvas {
         const byId = new Map(circuit.nodes.map((n) => [n.id, n]));
         const wires = svgEl('g', {'class': 'electrolab-wires'}, this.layer);
         const nets = dcNets(circuit.wires);
-        const taken = [];
-        const obstacles = circuit.nodes.filter((n) => n.type !== 'NOTE').map((n) => {
+        const solid = circuit.nodes.filter((n) => !['JUNCTION', 'NOTE'].includes(n.type));
+        const obstacles = solid.map((n) => {
             const {w, h} = sizeOf(n);
             // The texts of an upright part stand beside it, those of a lying part above and below it.
             const text = n.type === 'GROUND' || rotationOf(n) % 180 ? 0 : 16;
             return {id: n.id, x1: n.x, y1: n.y - text, x2: n.x + w, y2: n.y + h + text};
         });
-        circuit.wires.forEach((wire) => {
-            const [fromId, fromPin] = wire.from.split(':');
-            const [toId, toPin] = wire.to.split(':');
+        const end = (key) => {
+            const [id, pin] = key.split(':');
+            const node = byId.get(id);
+            return {...this.pinPoint(node, pin), ...pinDirection(pinPositions(node).pins[pin], sizeOf(node))};
+        };
+        const routed = routeAll(circuit.wires.map((wire) => ({a: end(wire.from), b: end(wire.to), net: nets.get(wire.from)})),
+            obstacles);
+        const classOfNet = new Map();
+        circuit.wires.forEach((wire, i) => {
+            const [fromId] = wire.from.split(':');
+            const [toId] = wire.to.split(':');
             const from = byId.get(fromId);
             const to = byId.get(toId);
-            const a = this.pinPoint(from, fromPin);
-            const b = this.pinPoint(to, toPin);
-            const da = pinDirection(pinPositions(from).pins[fromPin], sizeOf(from));
-            const db = pinDirection(pinPositions(to).pins[toPin], sizeOf(to));
-            const d = routeDc({...a, ...da}, {...b, ...db}, obstacles, taken, nets.get(wire.from), [fromId, toId]);
+            const d = routed.paths[i];
             const selected = selection && selection.type === 'wire' && selection.id === wire.id;
-            const cls = 'electrolab-wire ' + wireClass(wire, result);
+            const state = wireClass(wire, result);
+            classOfNet.set(nets.get(wire.from), state);
+            const cls = 'electrolab-wire ' + state;
             svgEl('path', {'d': d, 'class': cls + (selected ? ' selected' : '') + (wire.locked ? ' locked' : ''),
                 'aria-hidden': 'true'}, wires);
             const hit = svgEl('path', {'d': d, 'class': 'electrolab-wire-hit', 'data-wire': wire.id}, wires);
             const title = svgEl('title', {}, hit);
             title.textContent = t('wire_aria', {from: from.label || from.id, to: to.label || to.id,
                 value: wireShownValue(wire, result)});
+        });
+        junctionDots(routed.segments).forEach((p) => {
+            svgEl('circle', {'cx': p.x, 'cy': p.y, 'r': 3.5, 'class': 'electrolab-dot ' + classOfNet.get(p.net),
+                'aria-hidden': 'true'}, wires);
         });
         circuit.nodes.forEach((node) => this.drawNode(node, selection));
         this.temp = svgEl('path', {'class': 'electrolab-temp-wire', 'd': ''}, this.layer);
@@ -345,6 +360,13 @@ export class Canvas {
         if (node.fault && this.options.lockable === true) {
             this.text(g, sizeOf(node).w / 2, sizeOf(node).h + 26, t('fault_marker', t('fault_' + node.fault.kind)),
                 'electrolab-fault-marker');
+        }
+        if (node.type === 'JUNCTION') {
+            // The ring starts a new wire, the dot in the middle moves the junction.
+            svgEl('circle', {'cx': 0, 'cy': 0, 'r': 11, 'class': 'electrolab-pin-hit', 'data-node': node.id,
+                'data-pin': 'n'}, g);
+            svgEl('circle', {'cx': 0, 'cy': 0, 'r': 5, 'class': 'electrolab-junction'}, g);
+            return;
         }
         Object.keys(pins).forEach((name) => {
             const p = pins[name];
@@ -448,6 +470,9 @@ export class Canvas {
         const {w, h} = baseSizeOf(node);
         const ok = this.result && this.result.status === 'ok';
         const p = propsOf(node);
+        if (node.type === 'JUNCTION') {
+            return;
+        }
         if (node.type === 'NOTE') {
             svgEl('rect', {'width': w, 'height': h, 'rx': 4, 'class': 'electrolab-body note'}, g);
             this.text(g, 6, 24, node.label || '', 'electrolab-note-text', 'start');
@@ -1041,6 +1066,12 @@ export class Canvas {
                 movable: this.options.editable && (!node.locked || this.options.lockable === true)};
             this.options.onSelect({type: 'node', id});
         } else if (wireEl) {
+            // A click selects the wire, a drag away from it starts a branch.
+            if (this.options.editable) {
+                const p = this.modelPoint(e);
+                this.drag = {kind: 'branch', wire: wireEl.dataset.wire, from: this.onWire(wireEl, p), startX: p.x, startY: p.y,
+                    moved: false};
+            }
             this.options.onSelect({type: 'wire', id: wireEl.dataset.wire});
         } else {
             const p = this.localPoint(e);
@@ -1075,9 +1106,13 @@ export class Canvas {
             }
         } else if (d.kind === 'wire') {
             const node = this.circuit.nodes.find((n) => n.id === d.node);
-            const a = this.pinPoint(node, d.pin);
-            const b = this.modelPoint(e);
-            this.temp.setAttribute('d', `M${a.x},${a.y} L${b.x},${b.y}`);
+            this.drawTemp(this.pinPoint(node, d.pin), this.modelPoint(e));
+        } else if (d.kind === 'branch') {
+            const p = this.modelPoint(e);
+            d.moved = d.moved || Math.hypot(p.x - d.startX, p.y - d.startY) > BRANCH_DISTANCE;
+            if (d.moved) {
+                this.drawTemp(d.from, p);
+            }
         }
     }
 
@@ -1101,16 +1136,68 @@ export class Canvas {
             }
         } else if (d.kind === 'wire') {
             this.temp.setAttribute('d', '');
-            const target = document.elementFromPoint(e.clientX, e.clientY);
-            const pin = target && target.closest ? target.closest('[data-pin]') : null;
-            if (pin) {
-                const mine = d.node + ':' + d.pin;
-                const other = pin.dataset.node + ':' + pin.dataset.pin;
-                if (mine !== other) {
-                    this.options.onConnect(mine, other);
-                }
+            const mine = d.node + ':' + d.pin;
+            const target = this.dropTarget(e);
+            if (target && target.pin && target.pin !== mine) {
+                this.options.onConnect(mine, target.pin);
+            } else if (target && target.wire) {
+                this.options.onBranch(target, {pin: mine});
+            }
+        } else if (d.kind === 'branch' && d.moved) {
+            this.temp.setAttribute('d', '');
+            const target = this.dropTarget(e);
+            if (target && target.wire !== d.wire) {
+                this.options.onBranch({wire: d.wire, point: d.from}, target);
             }
         }
+    }
+
+    /**
+     * Draw the wire being dragged.
+     *
+     * @param {{x: number, y: number}} a start
+     * @param {{x: number, y: number}} b pointer
+     */
+    drawTemp(a, b) {
+        this.temp.setAttribute('d', `M${a.x},${a.y} L${b.x},${b.y}`);
+    }
+
+    /**
+     * The grid point of a drawn wire nearest to a point.
+     *
+     * @param {Element} path hit path of the wire
+     * @param {{x: number, y: number}} p point in circuit coordinates
+     * @returns {{x: number, y: number}}
+     */
+    onWire(path, p) {
+        const points = path.getAttribute('d').slice(1).split(' L').map((pair) => {
+            const [x, y] = pair.split(',').map(Number);
+            return {x, y};
+        });
+        return nearestOnPath(points, p, GRID);
+    }
+
+    /**
+     * What a dragged wire was dropped on.
+     *
+     * @param {PointerEvent} e event
+     * @returns {{pin: string}|{wire: string, point: object}|null} a pin "node:pin", a point on a wire, or nothing
+     */
+    dropTarget(e) {
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        if (!el || !el.closest || !this.svg.contains(el)) {
+            return null;
+        }
+        const pin = el.closest('[data-pin]');
+        if (pin) {
+            return {pin: pin.dataset.node + ':' + pin.dataset.pin};
+        }
+        const junction = el.closest('.type-JUNCTION');
+        if (junction) {
+            return {pin: junction.dataset.node + ':n'};
+        }
+        const wire = el.closest('[data-wire]');
+        return wire ? {wire: wire.dataset.wire, point: this.onWire(wire, this.modelPoint(e))} : null;
     }
 
     /**

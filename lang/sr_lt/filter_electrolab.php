@@ -614,6 +614,7 @@ $string['type_FREQ_COUNTER'] = 'Frekvencmetar';
 $string['type_FUSE'] = 'Osigurač';
 $string['type_GROUND'] = 'Masa (0 V)';
 $string['type_INDUCTOR'] = 'Kalem';
+$string['type_JUNCTION'] = 'Spojnica';
 $string['type_LAMP'] = 'Sijalica';
 $string['type_LCR_METER'] = 'LCR metar';
 $string['type_LDR'] = 'Fotootpornik (LDR)';

@@ -97,6 +97,19 @@ add('auto-dc', 'In DC the winding is a wire', circuit([V('v1', 1), R('rs', 100),
     GND()], ['v1:p>rs:a', 'rs:b>t1:a', 't1:b>v1:n', 't1:tap>rl:a', 'rl:b>v1:n', 'v1:n>gnd:gnd']), solve);
 add('auto-invalid-ratio', 'The ratio must be above 1', auto({ratio: 1}), {type: 'validate'});
 
+// Junctions are points where wires branch: they have no equations.
+const branched = (source) => circuit([source, R('r1', 100), part('l1', 'INDUCTOR', {inductance: 0.1}), R('r2', 220),
+    part('j1', 'JUNCTION'), part('j2', 'JUNCTION'), part('j3', 'JUNCTION'), GND()],
+[source.id + ':p>j1:n', 'j1:n>r1:a', 'j1:n>r2:a', 'r1:b>l1:a', 'l1:b>j2:n', 'r2:b>j2:n', 'j2:n>' + source.id + ':n',
+    'j2:n>gnd:gnd']);
+add('junction-dc', 'Wires branching at junctions in DC, one junction without wires', branched(V('v1', 12)), solve);
+add('junction-ac', 'Wires branching at junctions in AC analysis',
+    branched(part('v1', 'WAVE_SOURCE', {amplitude: 10, frequency: 100})), {type: 'point', frequency: 100});
+add('junction-tran', 'Wires branching at junctions in a transient',
+    branched(part('v1', 'WAVE_SOURCE', {amplitude: 10, frequency: 100})), steps);
+add('junction-bad-pin', 'A junction has only the pin n', circuit([V('v1', 1), part('j1', 'JUNCTION'), GND()],
+    ['v1:p>j1:a', 'v1:n>gnd:gnd']), {type: 'validate'});
+
 fs.mkdirSync(OUT, {recursive: true});
 for (const old of fs.readdirSync(OUT).filter((f) => f.endsWith('.json'))) {
     fs.unlinkSync(OUT + '/' + old);
