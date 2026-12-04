@@ -26,8 +26,11 @@ import {sizeOf, pinPositions, GRID} from './geometry';
 import {routeDc, pinDirection, dcNets} from './dcroute';
 import {TYPES, propsOf} from '../engine/dc';
 import {SEMI_TYPES} from '../engine/semi';
+import {THY_TYPES} from '../engine/thyristor';
 import {resistanceAt, inductanceOf} from '../engine/parts';
-import {drawSemiSymbol, drawReactiveSymbol, drawOpampSymbol, drawRegulatorSymbol, formatSI} from './symbols';
+import {
+    drawSemiSymbol, drawReactiveSymbol, drawOpampSymbol, drawRegulatorSymbol, drawThyristorSymbol, formatSI,
+} from './symbols';
 import {t} from './strings';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -464,6 +467,8 @@ export class Canvas {
         };
         if (SEMI_TYPES.includes(node.type)) {
             this.drawSemi(g, node, w, h, res);
+        } else if (THY_TYPES.includes(node.type)) {
+            this.drawThyristor(g, node, h, res);
         } else if (['CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE'].includes(node.type)) {
             this.drawReactive(g, node, h);
         } else if (methods[node.type]) {
@@ -505,6 +510,23 @@ export class Canvas {
     timedLabel(p) {
         const times = [p.t1, p.t2].filter((x) => x >= 0).map((x) => formatSI(x, 's'));
         return (p.closed === 1 ? '\u25cf ' : '\u25cb ') + times.join(' \u2192 ');
+    }
+
+    /**
+     * Draw a thyristor, triac or diac with its state and current.
+     *
+     * @param {Element} g node group
+     * @param {object} node circuit node
+     * @param {number} h height
+     * @param {object|null} res solver result when its status is ok
+     */
+    drawThyristor(g, node, h, res) {
+        const info = res && res.thyristors ? res.thyristors[node.id] : null;
+        const on = !!(info && info.state === 'on');
+        drawThyristorSymbol(g, node.type, on);
+        if (info) {
+            this.text(g, 30, h + 12, t('thy_' + info.state) + (on ? ' · ' + formatAmps(info.ia) : ''), 'electrolab-dc-readout');
+        }
     }
 
     /**

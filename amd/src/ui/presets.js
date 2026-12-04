@@ -941,6 +941,53 @@ Object.assign({frequency: 1000, out: 'n:j1:d', phasors: ['v:vs', 'n:j1:d']}, AMP
 'bjt_test_fault_short': () => tester('bjt_test_fault_short', {kind: 'short', pin: 'c', pin2: 'e'}),
 });
 
+// Thyristor, triac and diac.
+const DB3 = {model: 'DB3', vbo: 32, dv: 5, ih: 0.001, ron: 10};
+const PNP_BC557 = {model: 'BC557', is: 4e-14, bf: 250, br: 5, va: 50, temp: 27};
+const scr = (id, label, x, y) => part(id, 'SCR', label, x, y,
+    {model: 'C106D', igt: 0.0002, ih: 0.003, vbo: 400, vt: 1.2, ron: 0.1, vgt: 0.7, rg: 50});
+const timed = (id, label, x, y, closed, t1, t2 = -1) => part(id, 'SWITCH_TIMED', label, x, y, {closed, t1, t2});
+const lamp = (id, label, x, y, resistance, ratedPower) => part(id, 'LAMP', label, x, y, {resistance, ratedPower});
+Object.assign(BUILDERS, {
+'scr_latch': () => build('scr_latch', [
+    vsrc('v1', 'V1', 40, 160, 12), timed('s1', 'S1', 140, 40, 1, 0.006), lamp('l1', 'L1', 280, 40, 120, 1.2),
+    scr('t1', 'T1', 420, 120), timed('s2', 'S2', 140, 200, 0, 0.001, 0.002), res('rg', 'RG', 280, 200, 2200),
+    gnd('gnd', 60, 300), gnd('gnd2', 520, 300),
+], ['v1:p>s1:a', 's1:b>l1:a', 'l1:b>t1:a', 't1:k>gnd2:gnd', 'v1:p>s2:a', 's2:b>rg:a', 'rg:b>t1:g', 'v1:n>gnd:gnd'],
+{tstop: 0.008, dt: 1e-5, method: 'be', ic: 'zero', probes: ['v:t1', 'i:l1']}),
+'scr_two_transistor': () => build('scr_two_transistor', [
+    vsrc('v1', 'V1', 40, 160, 12), res('rl', 'RL', 280, 20, 470), pnp('q1', 'Q1', 360, 100, PNP_BC557),
+    npn('q2', 'Q2', 460, 220, NPN_BC547), res('r1', 'R1', 240, 100, 10000), res('r2', 'R2', 340, 300, 10000),
+    timed('s2', 'S2', 80, 260, 0, 0.001, 0.002), res('rg', 'RG', 200, 240, 10000), gnd('gnd', 60, 340),
+    gnd('gnd2', 480, 380),
+], ['v1:p>rl:a', 'rl:b>q1:e', 'q1:c>q2:b', 'q1:b>q2:c', 'r1:a>q1:e', 'r1:b>q1:b', 'r2:a>q2:b', 'r2:b>gnd2:gnd',
+    'q2:e>gnd2:gnd', 'v1:p>s2:a', 's2:b>rg:a', 'rg:b>q2:b', 'v1:n>gnd:gnd'],
+{tstop: 0.004, dt: 1e-5, method: 'be', ic: 'zero', probes: ['v:rl', 'n:q2:b']}),
+'scr_halfwave': () => build('scr_halfwave', [
+    gen('w1', 'G1', 40, 180, {shape: 0, amplitude: 24, frequency: 50}), lamp('l1', 'L1', 200, 40, 120, 2.4),
+    scr('t1', 'T1', 420, 40), pot('rv', 'RV', 200, 140, 10000), cap('c1', 'C1', 340, 220, 1e-6),
+    part('d1', 'DIODE', 'D1', 400, 160, DIODE_1N4007), gnd('gnd', 60, 300), gnd('gnd2', 360, 320),
+    gnd('gnd3', 540, 120),
+], ['w1:p>l1:a', 'l1:b>t1:a', 't1:k>gnd3:gnd', 'rv:a>l1:b', 'rv:w>c1:a', 'c1:b>gnd2:gnd', 'd1:a>c1:a', 'd1:k>t1:g',
+    'w1:n>gnd:gnd'],
+{tstop: 0.06, dt: 2e-5, method: 'be', ic: 'zero', probes: ['v:w1', 'v:t1']}),
+'diac_relaxation': () => build('diac_relaxation', [
+    vsrc('v1', 'V1', 40, 160, 60), res('r1', 'R1', 160, 40, 47000), cap('c1', 'C1', 300, 140, 1e-7),
+    part('di', 'DIAC', 'DI1', 380, 40, DB3), res('r2', 'R2', 500, 140, 100), gnd('gnd', 60, 280), gnd('gnd2', 320, 280),
+    gnd('gnd3', 520, 280),
+], ['v1:p>r1:a', 'r1:b>c1:a', 'c1:b>gnd2:gnd', 'c1:a>di:a', 'di:b>r2:a', 'r2:b>gnd3:gnd', 'v1:n>gnd:gnd'],
+{tstop: 0.01, dt: 2e-6, method: 'be', ic: 'zero', probes: ['v:c1', 'v:r2']}),
+'triac_dimmer': () => build('triac_dimmer', [
+    gen('w1', 'G1', 40, 180, {shape: 0, amplitude: 34, frequency: 50}), lamp('l1', 'L1', 200, 40, 120, 4.8),
+    part('t1', 'TRIAC', 'TR1', 460, 40, {model: 'BT136', igt: 0.011, ih: 0.005, vbo: 600, vt: 1.2, ron: 0.05, vgt: 0.7, rg: 50}),
+    res('r1', 'R1', 200, 140, 470), pot('rv', 'RV', 200, 240, 22000), cap('c1', 'C1', 340, 280, 4.7e-7),
+    part('di', 'DIAC', 'DI1', 400, 180, {vbo: 10, dv: 4, ih: 0.001, ron: 10}), gnd('gnd', 60, 320), gnd('gnd2', 360, 380),
+    gnd('gnd3', 580, 120),
+], ['w1:p>l1:a', 'l1:b>t1:mt2', 't1:mt1>gnd3:gnd', 'r1:a>l1:b', 'r1:b>rv:a', 'rv:w>c1:a', 'c1:b>gnd2:gnd', 'c1:a>di:a',
+    'di:b>t1:g', 'w1:n>gnd:gnd'],
+{tstop: 0.06, dt: 2e-5, method: 'be', ic: 'zero', probes: ['v:w1', 'v:l1']}),
+});
+
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
 export const PRESETS = [
     {id: 'ohms_law', group: 'dc'},
@@ -988,6 +1035,11 @@ export const PRESETS = [
     {id: 'bjt_fixed_bias', group: 'semi'},
     {id: 'bjt_divider_bias', group: 'semi'},
     {id: 'jfet_self_bias', group: 'semi'},
+    {id: 'scr_latch', group: 'semi'},
+    {id: 'scr_two_transistor', group: 'semi'},
+    {id: 'scr_halfwave', group: 'semi'},
+    {id: 'diac_relaxation', group: 'semi'},
+    {id: 'triac_dimmer', group: 'semi'},
     {id: 'emitter_follower', group: 'semi'},
     {id: 'current_mirror', group: 'semi'},
     {id: 'mosfet_switch', group: 'semi'},
@@ -1056,7 +1108,8 @@ export const PRESETS = [
 export const CURRICULUM = [
     {group: 'curriculum_electronics', presets: [
         'diode_forward', 'char_diode', 'zener_regulator', 'char_zener', 'char_bjt_input', 'char_bjt_output', 'char_mosfet',
-        'char_jfet_output', 'char_jfet_transfer', 'jfet_self_bias', 'bjt_test', 'bjt_test_fault_open', 'bjt_test_fault_short',
+        'char_jfet_output', 'char_jfet_transfer', 'jfet_self_bias', 'scr_latch', 'scr_two_transistor', 'scr_halfwave',
+        'diac_relaxation', 'triac_dimmer', 'bjt_test', 'bjt_test_fault_open', 'bjt_test_fault_short',
         'char_ce_transfer', 'opamp_transfer', 'bjt_fixed_bias', 'mosfet_switch', 'led_switch', 'bjt_divider_bias',
         'ce_amplifier', 'hybrid_pi_ce',
         'amp_rin_rout', 'cs_amplifier', 'opamp_noninverting', 'opamp_inverting', 'opamp_summing', 'opamp_difference',

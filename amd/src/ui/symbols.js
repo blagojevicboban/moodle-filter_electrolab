@@ -105,6 +105,28 @@ function drawJfet(g, pjfet) {
 }
 
 /**
+ * Draw a thyristor, triac or diac between the left and right edge; the gate leaves towards the bottom.
+ *
+ * @param {Element} g node group
+ * @param {string} type SCR, TRIAC or DIAC
+ * @param {boolean} on true when the part conducts
+ */
+export function drawThyristorSymbol(g, type, on) {
+    el('circle', {'cx': 40, 'cy': 20, 'r': 19, 'class': 'electrolab-body' + (on ? ' dc-led-lit' : '')}, g);
+    el('path', {'d': 'M0,20 H31 M49,20 H80', 'class': 'electrolab-dc-stroke'}, g);
+    if (type === 'SCR') {
+        el('path', {'d': 'M31,10 L47,20 L31,30 Z M49,10 V30', 'class': 'electrolab-dc-stroke'}, g);
+        el('path', {'d': 'M49,24 L60,40 V60', 'class': 'electrolab-dc-stroke', 'fill': 'none'}, g);
+        return;
+    }
+    // Two antiparallel diodes between the two plates.
+    el('path', {'d': 'M31,6 V34 M49,6 V34 M31,8 L49,14 L31,20 Z M49,20 L31,26 L49,32 Z', 'class': 'electrolab-dc-stroke'}, g);
+    if (type === 'TRIAC') {
+        el('path', {'d': 'M49,30 L60,42 V60', 'class': 'electrolab-dc-stroke', 'fill': 'none'}, g);
+    }
+}
+
+/**
  * Draw an operational amplifier: a triangle with the inverting input (minus) on top and the non-inverting input
  * (plus) below, pointing to the output.
  *
