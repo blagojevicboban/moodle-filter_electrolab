@@ -25,6 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $string['ac_active'] = 'P (aktivna)';
+$string['ac_admittance'] = 'Admitansa Y = G + jB';
 $string['ac_apparent'] = 'S (prividna)';
 $string['ac_bandwidth'] = 'Propusni opseg {$a}';
 $string['ac_bode'] = 'Frekvencijska karakteristika (Bodeov dijagram)';
@@ -230,6 +231,8 @@ $string['preset_class_b_pushpull_desc'] = 'Komplementarni par (BD139 i BD140) iz
 $string['preset_class_b_pushpull_title'] = 'Protivtaktni stepen u klasi B';
 $string['preset_cmos_inverter_desc'] = 'Kada je ulaz u sredini oba tranzistora provode i izlaz je blizu 1,38 V. Pomerajte ulaz da vidite prenosnu karakteristiku.';
 $string['preset_cmos_inverter_title'] = 'CMOS invertor u sredini';
+$string['preset_cmos_inverter_transfer_desc'] = 'DC sweep ulaza od 0 V do 5 V. Uz Vth = 1 V za oba tranzistora izlaz je ispod praga invertora blizu 5 V, na 2,5 V naglo pada i iznad toga je blizu 0 V. Tačke u kojima je nagib -1 su U_IL = 2,125 V (izlaz 4,625 V) i U_IH = 2,875 V (izlaz 0,375 V), pa su obe margine šuma 1,75 V: NM_L = U_IL - U_OL i NM_H = U_OH - U_IH.';
+$string['preset_cmos_inverter_transfer_title'] = 'CMOS invertor: prenosna karakteristika';
 $string['preset_cmos_nand_desc'] = 'Dva PMOS tranzistora paralelno i dva NMOS tranzistora na red. Prekidači A i B vezuju ulaze na 0 V ili 5 V. Izlaz Y je nizak (0 V) samo kada su oba ulaza visoka; u ostala tri slučaja je blizu 5 V. Popunite tablicu istinitosti i pratite koji tranzistori vode.';
 $string['preset_cmos_nand_title'] = 'CMOS NI kolo';
 $string['preset_cmos_nor_desc'] = 'Dva PMOS tranzistora na red i dva NMOS tranzistora paralelno. Prekidači A i B vezuju ulaze na 0 V ili 5 V. Izlaz Y je visok (oko 5 V) samo kada su oba ulaza niska. Uporedite šemu sa NI kolom.';
@@ -362,6 +365,8 @@ $string['preset_scr_latch_desc'] = 'Pokrenite analizu prelaznih pojava. S2 daje 
 $string['preset_scr_latch_title'] = 'Samodržanje tiristora';
 $string['preset_scr_two_transistor_desc'] = 'PNP i NPN tranzistor međusobno napajaju baze: to je ekvivalentno kolo tiristora. U analizi prelaznih pojava impuls na gejtu (S2, od 1 ms do 2 ms) pokrene provođenje i par ostaje uključen sam od sebe.';
 $string['preset_scr_two_transistor_title'] = 'Ekvivalentno kolo tiristora sa dva tranzistora';
+$string['preset_square_inverter_desc'] = 'H-most od MOSFET-ova na 12 V, koji pobuđuju dve četvrtke od 50 Hz u protivfazi, prekida primar transformatora za povišenje napona (Rp je otpornost namotaja). Otvorite osciloskop: potrošač od 2,2 kΩ dobija četvrtku od oko ±209 V i uzima oko 20 W, a izvor daje oko 1,9 A. Četvrtka od 209 V ima efektivnu vrednost 209 V, ali manju vršnu vrednost od 325 V u mreži. U DC prikazu namotaj je običan provodnik, pa kolo posmatrajte na osciloskopu.';
+$string['preset_square_inverter_title'] = 'Invertor sa četvrtkom i transformatorom';
 $string['preset_staircase_switch_desc'] = 'Kliknite bilo koji preklopnik da uključite ili isključite sijalicu sa oba mesta.';
 $string['preset_staircase_switch_title'] = 'Naizmenično kolo prekidača (stepenište)';
 $string['preset_star_delta_transform_desc'] = 'Trougao od 300 Ω, 600 Ω i 900 Ω i ekvivalentna zvezda od 150 Ω, 100 Ω i 300 Ω. Ommetri pokazuju istu otpornost između istih krajeva obe mreže: 250 Ω između A i B i 400 Ω između B i C. Izračunajte zvezdu iz trougla i proverite treći par.';

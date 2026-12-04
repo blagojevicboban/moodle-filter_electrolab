@@ -971,3 +971,18 @@ export function runAcCase(testCase) {
     const res = analyzeAc(testCase.circuit, testCase.run);
     return {status: res.status, voltages: res.voltages, currents: res.currents, impedances: res.impedances, powers: res.powers};
 }
+
+/**
+ * The admittance Y = G + jB of an impedance.
+ *
+ * @param {{re: number, im: number, mag: number, deg: number}} z impedance
+ * @returns {{re: number, im: number, mag: number, deg: number}|null} admittance, or null without a finite one
+ */
+export function admittanceOf(z) {
+    if (!z || !(z.mag > 0) || !Number.isFinite(z.mag)) {
+        return null;
+    }
+    const square = z.mag * z.mag;
+    // Adding 0 turns -0 into 0.
+    return {re: z.re / square + 0, im: -z.im / square + 0, mag: 1 / z.mag, deg: -z.deg + 0};
+}
