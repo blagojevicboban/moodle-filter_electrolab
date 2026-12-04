@@ -539,3 +539,6 @@ shorter than the gate time. A signal that does not cross zero is not counted.
 
 `JUNCTION` (pin `n`) is a point where wires branch. It has no properties and no equations: the wires on its pin are one
 net, as with any pin. It does not count as a part in `max_parts`, `allowed_parts` and `forbidden_parts`.
+
+A wire may carry `waypoints`, a list of `{x, y}` corners from its `from` end to its `to` end. They change only the
+drawing: solvers and grading ignore them.

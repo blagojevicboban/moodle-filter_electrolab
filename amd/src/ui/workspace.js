@@ -33,6 +33,7 @@ import {History} from './history';
 import {PRESETS, CURRICULUM, getPreset} from './presets';
 import {sizeOf, rotateNode, GRID} from './geometry';
 import {connectEnds, tidyJunctions} from './junctions';
+import {waypointsOf, setWaypoints} from './waypoints';
 import {t} from './strings';
 import {fullscreenButton} from '../fullscreen';
 import {downloadSvg, downloadPng} from './exporter';
@@ -370,8 +371,9 @@ export class Workspace {
             onToggle: (id) => this.toggle(id),
             onMove: (id, x, y, final) => this.moveNode(id, x, y, final),
             onRotate: (turns) => this.rotate(turns),
-            onBranch: (from, to) => this.branch(from, to),
-            onConnect: (from, to) => this.connect(from, to),
+            onBranch: (from, to, waypoints) => this.branch(from, to, waypoints),
+            onConnect: (from, to, waypoints) => this.connect(from, to, waypoints),
+            onShape: (id, waypoints, final) => this.shapeWire(id, waypoints, final),
             onSelect: (sel) => this.select(sel),
             onDelete: () => this.deleteSelection(),
             onNudge: (dx, dy) => this.nudge(dx, dy),
@@ -692,13 +694,15 @@ export class Workspace {
      *
      * @param {{pin: string}|{wire: string, point: object}} from first end
      * @param {{pin: string}|{wire: string, point: object}} to second end
+     * @param {object[]} [waypoints] corners of the new wire
      */
-    branch(from, to) {
+    branch(from, to, waypoints) {
         if (this.editable) {
             const changed = connectEnds(this.circuit, from, to, {
                 lockable: this.lockable,
                 nodeId: () => this.nextNodeId('junction'),
                 wireId: () => this.nextWireId(),
+                waypoints,
             });
             if (changed) {
                 this.commit();
@@ -711,16 +715,39 @@ export class Workspace {
      *
      * @param {string} from pin key "node:pin"
      * @param {string} to pin key "node:pin"
+     * @param {object[]} [waypoints] corners of a wire drawn by hand
      */
-    connect(from, to) {
+    connect(from, to, waypoints) {
         if (!from || !to || from === to) {
             return;
         }
         const dup = this.circuit.wires.some((w) => (w.from === from && w.to === to) || (w.from === to && w.to === from));
         if (!dup) {
-            this.circuit.wires.push({id: this.nextWireId(), from, to});
+            const wire = {id: this.nextWireId(), from, to};
+            setWaypoints(wire, waypoints || []);
+            this.circuit.wires.push(wire);
             this.commit();
         }
+    }
+
+    /**
+     * Shape a wire by hand, or return it to the automatic route with an empty list; recorded when final.
+     *
+     * @param {string} id wire id
+     * @param {object[]} waypoints corners of the wire
+     * @param {boolean} final true when the change is finished
+     */
+    shapeWire(id, waypoints, final) {
+        const wire = this.circuit.wires.find((w) => w.id === id);
+        if (!wire || !this.canvas.canShape(wire)) {
+            return;
+        }
+        setWaypoints(wire, waypoints);
+        if (final) {
+            this.history.push(this.circuit);
+            this.renderInspector();
+        }
+        this.refresh();
     }
 
     /**
@@ -937,6 +964,7 @@ export class Workspace {
             'delete': () => this.deleteSelection(),
             'rotate': () => this.rotate(1),
             'toggle-wire-lock': () => this.toggleWireLock(),
+            'auto-route': () => this.selection && this.shapeWire(this.selection.id, [], true),
             'predict-compare': () => this.comparePrediction(button.dataset.id),
         };
         if (actions[button.dataset.action]) {
@@ -1110,6 +1138,7 @@ export class Workspace {
                 context.wireLocked = !!wire.locked;
                 context.wireLockable = this.lockable;
                 context.wireCanDelete = this.editable && (!wire.locked || this.lockable);
+                context.wireShaped = this.canvas.canShape(wire) && waypointsOf(wire).length > 0;
             }
         } else if (sel) {
             const node = this.node(sel.id);

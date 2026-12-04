@@ -24,6 +24,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {manualPath} from './waypoints';
+
 const STUB = 20;
 const STEP = 10;
 const MARGIN = 6;
@@ -301,6 +303,8 @@ function simplify(pts) {
     return out;
 }
 
+const pathData = (points) => 'M' + points.map((p) => `${p.x},${p.y}`).join(' L');
+
 /**
  * Route one wire. A pin with a direction of 0, 0 (a junction) can be left on any side.
  *
@@ -333,14 +337,14 @@ export function routeDc(a, b, obstacles, taken, net) {
     );
     const best = simplify([a, ...middle, b]);
     segments(best).forEach((s) => taken.push({...s, net}));
-    return 'M' + best.map((p) => `${p.x},${p.y}`).join(' L');
+    return pathData(best);
 }
 
 /**
  * Route all wires of a drawing: one after another, then once more each with all the others in place, which removes most of
- * the crossings that come from the order of the wires.
+ * the crossings that come from the order of the wires. Hand-shaped wires keep their path; the others route around them.
  *
- * @param {{a: object, b: object, net: string}[]} wires pins and net of every wire, see routeDc
+ * @param {{a: object, b: object, net: string, via: object[]}[]} wires pins, net and optional waypoints of every wire
  * @param {object[]} obstacles component bodies
  * @param {boolean} [refine] run the second pass
  * @returns {{paths: string[], segments: object[]}} SVG path data per wire and the routed segments with their nets
@@ -348,7 +352,18 @@ export function routeDc(a, b, obstacles, taken, net) {
 export function routeAll(wires, obstacles, refine = true) {
     const own = [];
     const paths = wires.map(() => '');
+    const manual = (i) => !!(wires[i].via && wires[i].via.length);
+    wires.forEach((w, i) => {
+        if (manual(i)) {
+            const path = manualPath(w.a, w.b, w.via);
+            own[i] = segments(path).map((s) => ({...s, net: w.net}));
+            paths[i] = pathData(path);
+        }
+    });
     const route = (i) => {
+        if (manual(i)) {
+            return;
+        }
         const taken = [].concat(...own.filter((list, k) => list && k !== i));
         const before = taken.length;
         paths[i] = routeDc(wires[i].a, wires[i].b, obstacles, taken, wires[i].net);

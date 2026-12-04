@@ -21,6 +21,8 @@ Embed a circuit in any text that the filter processes:
 
 Drag from a wire, or onto a wire, to branch it: a junction (part `JUNCTION`, pin `n`) is put there, and wires are joined again when a branch is deleted.
 
+Wires are routed automatically. To shape one by hand, select it and drag the handles on its segments, or click a pin, click the grid to add corners and finish on a pin or a wire (`Esc` cancels). The corners are stored as `wire.waypoints`; a double click on the wire or *Automatic route* removes them.
+
 In the editor `R` and `Shift+R`, a right click or the button in the properties turn a component by 90° (node field `rot`).
 
 Attributes: `data-preset` (any of the 65 preset IDs), `data-circuit` (`electrolab-v1` JSON), `data-mode` (`sandbox` or `readonly`), `data-analyzer="0"` (hide the measurement table), `data-presets="0"` (hide the exercise menu).

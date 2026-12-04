@@ -33,6 +33,7 @@
         "wireLocked": false,
         "wireLockable": false,
         "wireCanDelete": false,
+        "wireShaped": false,
         "node": {
             "id": "r1",
             "typeLabel": "Resistor",
@@ -77,6 +78,9 @@
 {{#wireLockable}}
 <button type="button" class="btn btn-outline-secondary btn-sm" data-action="toggle-wire-lock">{{#str}} wire_lock, filter_electrolab {{/str}}</button>
 {{/wireLockable}}
+{{#wireShaped}}
+<button type="button" class="btn btn-outline-secondary btn-sm" data-action="auto-route">{{#str}} wire_autoroute, filter_electrolab {{/str}}</button>
+{{/wireShaped}}
 {{#wireCanDelete}}
 <button type="button" class="btn btn-outline-danger btn-sm" data-action="delete">{{#str}} delete, filter_electrolab {{/str}}</button>
 {{/wireCanDelete}}

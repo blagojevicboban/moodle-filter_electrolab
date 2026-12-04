@@ -25,6 +25,7 @@
 import {sizeOf, baseSizeOf, pinPositions, rotationOf, rotationTransform, rotatePoint, GRID} from './geometry';
 import {routeAll, junctionDots, pinDirection, dcNets} from './dcroute';
 import {nearestOnPath} from './junctions';
+import {waypointsOf, moveSegment, tidyPath} from './waypoints';
 import {TYPES, propsOf} from '../engine/dc';
 import {SEMI_TYPES} from '../engine/semi';
 import {THY_TYPES} from '../engine/thyristor';
@@ -147,12 +148,22 @@ function wireShownValue(wire, result) {
 
 // Movement in circuit units after which a press on a wire starts a branch.
 const BRANCH_DISTANCE = 8;
+// Two presses on a wire within this many milliseconds are a double click.
+const DOUBLE_CLICK = 400;
+// Segments shorter than this get no handle; dragged segments move in these steps.
+const HANDLE_LENGTH = 30;
+const SHAPE_STEP = 10;
+
+const pointsOf = (path) => path.getAttribute('d').slice(1).split(' L').map((pair) => {
+    const [x, y] = pair.split(',').map(Number);
+    return {x, y};
+});
 
 export class Canvas {
     /**
      * @param {Element} host element that will contain the svg
      * @param {object} options editable flag and callbacks onToggle, onMove, onConnect, onSelect, onDelete, onNudge, onRotate,
-     *     onBranch
+     *     onBranch, onShape
      */
     constructor(host, options) {
         this.host = host;
@@ -160,9 +171,17 @@ export class Canvas {
         this.view = {x: 20, y: 20, k: 1};
         this.drag = null;
         this.circuit = null;
+        // A wire being drawn click by click: its first pin and the corners so far.
+        this.pen = null;
+        this.pressed = null;
         this.svg = svgEl('svg', {'class': 'electrolab-svg', 'role': 'group', 'aria-label': t('canvas_label')});
         this.layer = svgEl('g', {'class': 'electrolab-view'}, this.svg);
         host.appendChild(this.svg);
+        this.hint = document.createElement('p');
+        this.hint.className = 'electrolab-pen-hint';
+        this.hint.setAttribute('role', 'status');
+        this.hint.hidden = true;
+        host.appendChild(this.hint);
         this.svg.addEventListener('pointerdown', (e) => this.down(e));
         this.svg.addEventListener('pointermove', (e) => this.move(e));
         this.svg.addEventListener('pointerup', (e) => this.up(e));
@@ -175,6 +194,16 @@ export class Canvas {
         this.svg.addEventListener('contextmenu', (e) => this.contextMenu(e));
         host.addEventListener('keydown', (e) => this.key(e));
         this.applyView();
+    }
+
+    /**
+     * May the person at the drawing reshape this wire?
+     *
+     * @param {object} wire circuit wire
+     * @returns {boolean}
+     */
+    canShape(wire) {
+        return !!this.options.editable && (!wire.locked || this.options.lockable === true);
     }
 
     /**
@@ -244,6 +273,12 @@ export class Canvas {
             x2 = Math.max(x2, n.x + w + (rotationOf(n) % 180 ? 48 : 0));
             y2 = Math.max(y2, n.y + h);
         });
+        this.circuit.wires.forEach((wire) => waypointsOf(wire).forEach((p) => {
+            x1 = Math.min(x1, p.x);
+            y1 = Math.min(y1, p.y);
+            x2 = Math.max(x2, p.x);
+            y2 = Math.max(y2, p.y);
+        }));
         const rect = this.svg.getBoundingClientRect();
         const pad = 24;
         const fitW = (rect.width - 2 * pad) / (x2 - x1);
@@ -293,8 +328,9 @@ export class Canvas {
             const node = byId.get(id);
             return {...this.pinPoint(node, pin), ...pinDirection(pinPositions(node).pins[pin], sizeOf(node))};
         };
-        const routed = routeAll(circuit.wires.map((wire) => ({a: end(wire.from), b: end(wire.to), net: nets.get(wire.from)})),
-            obstacles);
+        const routed = routeAll(circuit.wires.map((wire) => ({a: end(wire.from), b: end(wire.to), net: nets.get(wire.from),
+            via: waypointsOf(wire)})), obstacles);
+        let shaped = null;
         const classOfNet = new Map();
         circuit.wires.forEach((wire, i) => {
             const [fromId] = wire.from.split(':');
@@ -304,6 +340,9 @@ export class Canvas {
             const d = routed.paths[i];
             const selected = selection && selection.type === 'wire' && selection.id === wire.id;
             const state = wireClass(wire, result);
+            if (selected && this.canShape(wire)) {
+                shaped = {id: wire.id, path: null};
+            }
             classOfNet.set(nets.get(wire.from), state);
             const cls = 'electrolab-wire ' + state;
             svgEl('path', {'d': d, 'class': cls + (selected ? ' selected' : '') + (wire.locked ? ' locked' : ''),
@@ -312,13 +351,108 @@ export class Canvas {
             const title = svgEl('title', {}, hit);
             title.textContent = t('wire_aria', {from: from.label || from.id, to: to.label || to.id,
                 value: wireShownValue(wire, result)});
+            if (shaped && shaped.id === wire.id) {
+                shaped.path = hit;
+            }
         });
         junctionDots(routed.segments).forEach((p) => {
             svgEl('circle', {'cx': p.x, 'cy': p.y, 'r': 3.5, 'class': 'electrolab-dot ' + classOfNet.get(p.net),
                 'aria-hidden': 'true'}, wires);
         });
         circuit.nodes.forEach((node) => this.drawNode(node, selection));
+        if (shaped) {
+            this.drawHandles(shaped.id, pointsOf(shaped.path));
+        }
         this.temp = svgEl('path', {'class': 'electrolab-temp-wire', 'd': ''}, this.layer);
+        if (this.pen) {
+            const [id, pin] = this.pen.from.split(':');
+            if (byId.has(id) && pinPositions(byId.get(id)).pins[pin]) {
+                this.drawPen(this.pen.points[this.pen.points.length - 1]);
+            } else {
+                this.stopPen();
+            }
+        }
+    }
+
+    /**
+     * Handles on the segments of the selected wire; dragging one shapes the wire by hand.
+     *
+     * @param {string} id wire id
+     * @param {{x: number, y: number}[]} points drawn path of the wire
+     */
+    drawHandles(id, points) {
+        points.slice(1).forEach((b, i) => {
+            const a = points[i];
+            if (Math.abs(b.x - a.x) + Math.abs(b.y - a.y) < HANDLE_LENGTH) {
+                return;
+            }
+            svgEl('rect', {'x': (a.x + b.x) / 2 - 5, 'y': (a.y + b.y) / 2 - 5, 'width': 10, 'height': 10, 'rx': 2,
+                'class': 'electrolab-wire-handle ' + (a.y === b.y ? 'horizontal' : 'vertical'), 'data-handle': i,
+                'data-shape': id, 'aria-hidden': 'true'}, this.layer);
+        });
+    }
+
+    /**
+     * Draw the wire that is being drawn click by click, up to the pointer.
+     *
+     * @param {{x: number, y: number}} [pointer] pointer in circuit coordinates
+     */
+    drawPen(pointer) {
+        const [id, pin] = this.pen.from.split(':');
+        const start = this.pinPoint(this.circuit.nodes.find((n) => n.id === id), pin);
+        const corners = [start];
+        [...this.pen.points, ...(pointer ? [pointer] : [])].forEach((p) => {
+            const last = corners[corners.length - 1];
+            corners.push({x: p.x, y: last.y}, p);
+        });
+        this.temp.setAttribute('d', 'M' + corners.map((p) => `${p.x},${p.y}`).join(' L'));
+    }
+
+    /**
+     * Start drawing a wire click by click.
+     *
+     * @param {string} from pin key "node:pin"
+     */
+    startPen(from) {
+        this.pen = {from, points: []};
+        this.hint.textContent = t('wire_pen_hint');
+        this.hint.hidden = false;
+        this.host.focus({preventScroll: true});
+    }
+
+    /**
+     * Stop drawing a wire click by click.
+     */
+    stopPen() {
+        this.pen = null;
+        this.hint.hidden = true;
+        if (this.temp) {
+            this.temp.setAttribute('d', '');
+        }
+    }
+
+    /**
+     * A press while drawing click by click: a pin or a wire ends the new wire, anything else adds a corner.
+     *
+     * @param {PointerEvent} e event
+     */
+    penDown(e) {
+        const {from, points} = this.pen;
+        const target = this.dropTarget(e);
+        if (target) {
+            this.stopPen();
+            if (target.pin && target.pin !== from) {
+                this.options.onConnect(from, target.pin, points);
+            } else if (target.wire) {
+                this.options.onBranch({pin: from}, target, points);
+            }
+            return;
+        }
+        const p = this.modelPoint(e);
+        points.push({x: Math.round(p.x / GRID) * GRID, y: Math.round(p.y / GRID) * GRID});
+        // The hint covers the top of the drawing; a first corner shows that it was understood.
+        this.hint.hidden = true;
+        this.drawPen();
     }
 
     /**
@@ -1051,11 +1185,18 @@ export class Canvas {
             return;
         }
         this.host.focus({preventScroll: true});
+        if (this.pen) {
+            this.penDown(e);
+            return;
+        }
+        const handle = e.target.closest('[data-handle]');
         const pin = e.target.closest('[data-pin]');
         const nodeEl = e.target.closest('[data-node]');
         const wireEl = e.target.closest('[data-wire]');
         this.svg.setPointerCapture(e.pointerId);
-        if (pin && this.options.editable) {
+        if (handle) {
+            this.drag = this.shapeDrag(handle.dataset.shape, Number(handle.dataset.handle));
+        } else if (pin && this.options.editable) {
             this.drag = {kind: 'wire', node: pin.dataset.node, pin: pin.dataset.pin};
             this.options.onSelect({type: 'node', id: pin.dataset.node});
         } else if (nodeEl) {
@@ -1066,6 +1207,9 @@ export class Canvas {
                 movable: this.options.editable && (!node.locked || this.options.lockable === true)};
             this.options.onSelect({type: 'node', id});
         } else if (wireEl) {
+            if (this.doubleClick(wireEl.dataset.wire, e.timeStamp)) {
+                return;
+            }
             // A click selects the wire, a drag away from it starts a branch.
             if (this.options.editable) {
                 const p = this.modelPoint(e);
@@ -1081,6 +1225,37 @@ export class Canvas {
     }
 
     /**
+     * A double click on a hand-shaped wire returns it to the automatic route.
+     *
+     * @param {string} id wire id
+     * @param {number} time time of the press
+     * @returns {boolean} true when the wire was reset
+     */
+    doubleClick(id, time) {
+        const twice = !!this.pressed && this.pressed.id === id && time - this.pressed.time < DOUBLE_CLICK;
+        this.pressed = twice ? null : {id, time};
+        const wire = this.circuit.wires.find((w) => w.id === id);
+        if (!twice || !this.canShape(wire) || !waypointsOf(wire).length) {
+            return false;
+        }
+        this.options.onShape(id, [], true);
+        return true;
+    }
+
+    /**
+     * The state of a drag of a wire segment.
+     *
+     * @param {string} id wire id
+     * @param {number} index segment of the drawn path
+     * @returns {object}
+     */
+    shapeDrag(id, index) {
+        const points = pointsOf(this.svg.querySelector(`[data-wire="${CSS.escape(id)}"]`));
+        const axis = points[index].y === points[index + 1].y ? 'y' : 'x';
+        return {kind: 'segment', wire: id, index, points, axis, value: points[index][axis], moved: false};
+    }
+
+    /**
      * Pointer move: move the node, extend the temporary wire or pan.
      *
      * @param {PointerEvent} e event
@@ -1088,9 +1263,20 @@ export class Canvas {
     move(e) {
         const d = this.drag;
         if (!d) {
+            if (this.pen) {
+                this.drawPen(this.modelPoint(e));
+            }
             return;
         }
-        if (d.kind === 'pan') {
+        if (d.kind === 'segment') {
+            const value = Math.round(this.modelPoint(e)[d.axis] / SHAPE_STEP) * SHAPE_STEP;
+            if (value !== d.value) {
+                d.value = value;
+                d.moved = true;
+                d.waypoints = moveSegment(d.points, d.index, value);
+                this.options.onShape(d.wire, d.waypoints, false);
+            }
+        } else if (d.kind === 'pan') {
             const p = this.localPoint(e);
             this.view.x = d.vx + p.x - d.x;
             this.view.y = d.vy + p.y - d.y;
@@ -1127,7 +1313,11 @@ export class Canvas {
         if (!d) {
             return;
         }
-        if (d.kind === 'node') {
+        if (d.kind === 'segment') {
+            if (d.moved) {
+                this.options.onShape(d.wire, d.waypoints, true);
+            }
+        } else if (d.kind === 'node') {
             const node = this.circuit.nodes.find((n) => n.id === d.id);
             if (d.moved) {
                 this.options.onMove(d.id, node.x, node.y, true);
@@ -1138,7 +1328,10 @@ export class Canvas {
             this.temp.setAttribute('d', '');
             const mine = d.node + ':' + d.pin;
             const target = this.dropTarget(e);
-            if (target && target.pin && target.pin !== mine) {
+            if (target && target.pin === mine) {
+                // A click on a pin without a drag.
+                this.startPen(mine);
+            } else if (target && target.pin) {
                 this.options.onConnect(mine, target.pin);
             } else if (target && target.wire) {
                 this.options.onBranch(target, {pin: mine});
@@ -1170,11 +1363,7 @@ export class Canvas {
      * @returns {{x: number, y: number}}
      */
     onWire(path, p) {
-        const points = path.getAttribute('d').slice(1).split(' L').map((pair) => {
-            const [x, y] = pair.split(',').map(Number);
-            return {x, y};
-        });
-        return nearestOnPath(points, p, GRID);
+        return nearestOnPath(tidyPath(pointsOf(path)), p, GRID);
     }
 
     /**
@@ -1216,6 +1405,11 @@ export class Canvas {
      * @param {MouseEvent} e event
      */
     contextMenu(e) {
+        if (this.pen) {
+            e.preventDefault();
+            this.stopPen();
+            return;
+        }
         const nodeEl = this.options.editable ? e.target.closest('[data-node]') : null;
         if (nodeEl) {
             e.preventDefault();
@@ -1231,6 +1425,12 @@ export class Canvas {
      */
     key(e) {
         if (!this.options.editable || e.target.closest('input, select, textarea, button')) {
+            return;
+        }
+        if (e.key === 'Escape' && this.pen) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.stopPen();
             return;
         }
         const arrows = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
