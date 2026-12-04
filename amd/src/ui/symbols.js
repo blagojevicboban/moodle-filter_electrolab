@@ -105,6 +105,18 @@ export function drawOpampSymbol(g, saturated) {
 }
 
 /**
+ * Draw a three-terminal voltage regulator: a box with the input on the left, the output on the right and gnd below.
+ *
+ * @param {Element} g node group
+ * @param {boolean} limited true when the regulator is in current limit
+ */
+export function drawRegulatorSymbol(g, limited) {
+    el('path', {'d': 'M0,20 H12 M68,20 H80 M40,44 V60', 'class': 'electrolab-dc-stroke'}, g);
+    el('rect', {'x': 12, 'y': 4, 'width': 56, 'height': 40, 'rx': 3,
+        'class': 'electrolab-body' + (limited ? ' dc-led-over' : '')}, g);
+}
+
+/**
  * Draw the symbol of a semiconductor part.
  *
  * @param {Element} g node group

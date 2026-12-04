@@ -47,6 +47,26 @@ export function validateOptions(opts) {
 }
 
 /**
+ * Initial current of a transformer winding: in the DC operating point the windings are 1 mOhm wires.
+ *
+ * @param {object|null} dc operating point {setup, sol}, or null for zero initial conditions
+ * @param {object} node TRANSFORMER node
+ * @param {string} a first pin of the winding
+ * @param {string} b second pin
+ * @returns {number}
+ */
+function windingCurrent(dc, node, a, b) {
+    if (!dc) {
+        return 0;
+    }
+    const v = (pin) => {
+        const net = dc.setup.pinNet.get(node.id + ':' + pin);
+        return net === 0 ? 0 : dc.sol[net - 1];
+    };
+    return (v(a) - v(b)) / 0.001;
+}
+
+/**
  * Initial capacitor voltages and inductor currents.
  *
  * @param {object} circuit validated circuit
@@ -57,13 +77,14 @@ export function validateOptions(opts) {
 function initialStates(circuit, ic) {
     const cap = new Map();
     const ind = new Map();
+    const tr = new Map();
     let dc = null;
     if (ic === 'dc') {
         const setup = prepare(circuit, false);
         const states = newStates(circuit);
         const r = settle(circuit, setup, states);
         if (r.status !== 'ok') {
-            return {cap, ind, status: r.status};
+            return {cap, ind, tr, status: r.status};
         }
         dc = {setup, sol: r.sol, states};
     }
@@ -79,9 +100,11 @@ function initialStates(circuit, ic) {
         } else if (node.type === 'INDUCTOR') {
             const explicit = ic === 'explicit' ? p.i0 : 0;
             ind.set(node.id, {v: 0, i: dc ? dc.sol[dc.setup.branchIdx.get(node.id)] : explicit});
+        } else if (node.type === 'TRANSFORMER') {
+            tr.set(node.id, {v1: 0, v2: 0, i1: windingCurrent(dc, node, 'p1', 'p2'), i2: windingCurrent(dc, node, 's1', 's2')});
         }
     }
-    return {cap, ind, status: 'ok', start: dc ? dc.states : null};
+    return {cap, ind, tr, status: 'ok', start: dc ? dc.states : null};
 }
 
 /**
@@ -103,6 +126,11 @@ function advance(tran, res, circuit, pinNet, sol) {
             tran.cap.set(node.id, {v: res.voltages[node.id], i: res.currents[node.id]});
         } else if (node.type === 'INDUCTOR') {
             tran.ind.set(node.id, {v: res.voltages[node.id], i: res.currents[node.id]});
+        } else if (node.type === 'TRANSFORMER') {
+            tran.tr.set(node.id, {
+                v1: res.voltages[node.id], i1: res.currents[node.id],
+                v2: res.voltages[node.id + ':s'], i2: res.currents[node.id + ':s'],
+            });
         }
     }
 }
@@ -130,9 +158,12 @@ export function runTransient(input, opts) {
         return empty(init.status);
     }
     const steps = Math.round(opts.tstop / opts.dt);
-    const tran = {t: 0, ts: 0, dt: opts.dt * START_FRACTION, trap: false, cap: init.cap, ind: init.ind, op: new Map(), init: true};
+    const tran = {
+        t: 0, ts: 0, dt: opts.dt * START_FRACTION, trap: false, cap: init.cap, ind: init.ind, tr: init.tr,
+        op: new Map(), init: true,
+    };
     const states = {...newStates(circuit), ...(init.start ? {
-        leds: init.start.leds, fuses: init.start.fuses, nl: init.start.nl, ops: init.start.ops,
+        leds: init.start.leds, fuses: init.start.fuses, nl: init.start.nl, ops: init.start.ops, regs: init.start.regs,
     } : {}), tran};
     const out = {...empty('ok'), dt: opts.dt, method: opts.method || 'be'};
     setup.pinNet.forEach((net, key) => {
@@ -145,9 +176,11 @@ export function runTransient(input, opts) {
         if (['GROUND', 'NOTE', 'OHMMETER'].includes(node.type)) {
             return;
         }
-        out.voltages[node.id] = [];
-        out.currents[node.id] = [];
-        out.powers[node.id] = [];
+        (node.type === 'TRANSFORMER' ? [node.id, node.id + ':s'] : [node.id]).forEach((key) => {
+            out.voltages[key] = [];
+            out.currents[key] = [];
+            out.powers[key] = [];
+        });
     });
     for (let n = 0; n <= steps; n++) {
         tran.t = n * opts.dt;
@@ -182,7 +215,8 @@ export function runTransient(input, opts) {
  * The series a signal specification names.
  *
  * @param {object} run result of runTransient
- * @param {string} spec v:ID (voltage across a part), i:ID (current through it), p:ID (power) or n:ID:PIN (pin potential)
+ * @param {string} spec v:ID (voltage across a part), i:ID (current through it), p:ID (power) or n:ID:PIN (pin potential);
+ *     the secondary of a transformer is v:ID:s, i:ID:s and p:ID:s
  * @returns {number[]|null} samples or null for an unknown signal
  */
 export function signal(run, spec) {
@@ -192,7 +226,8 @@ export function signal(run, spec) {
         return net === undefined ? null : run.net[net];
     }
     const table = {v: run.voltages, i: run.currents, p: run.powers}[kind];
-    return table && table[id] ? table[id] : null;
+    const key = pin === 's' ? id + ':s' : id;
+    return table && table[key] ? table[key] : null;
 }
 
 /**

@@ -33,6 +33,7 @@ A wire joins two pins `node:pin` and is undirected. Any number of wires may meet
 | `WATTMETER` | `vp`, `vn`, `ip`, `in` | - | Voltage pair like a voltmeter, current pair like an ammeter; reads voltage, current and power. |
 | `OHMMETER` | `p`, `n` | - | Draws nothing from the circuit. Reads the resistance between its pins with every source zeroed (section 5). |
 | `CAPACITOR`, `INDUCTOR`, `WAVE_SOURCE`, `SWITCH_TIMED` | see section 8 | | Time-dependent parts. |
+| `REGULATOR` | `in`, `gnd`, `out` | see section 13 | Three-terminal voltage regulator (78xx / 79xx). |
 | `NOTE` | - | - | Text only. |
 
 ## 3. Validation (first error wins)
@@ -162,7 +163,7 @@ net has $10^{-12}$ S to ground. Complex Gaussian elimination with partial pivoti
 Transformer (pins `p1 p2 s1 s2`, dots at `p1` and `s1`, both currents enter at the dotted pins): coupled coils with
 $L_2 = L_1 / n^2$, $M = k \sqrt{L_1 L_2}$, $V_1 = j\omega (L_1 I_1 + M I_2)$, $V_2 = j\omega (M I_1 + L_2 I_2)$; the ideal model
 uses $V_1 = n V_2$ and $n I_1 + I_2 = 0$. Properties `l1` (H), `ratio` $n = N_1/N_2$, `k` (0.01 to 0.9999) and `ideal` (0 or 1).
-In DC and transient analysis both windings are 1 mOhm wires, so the two sides stay isolated.
+In DC analysis both windings are 1 mOhm wires, so the two sides stay isolated; transient analysis couples them (section 13).
 
 Results per part (voltage across, current through, as in DC: sources deliver current at `p`): `voltages[id]` and `currents[id]`
 as `{re, im, mag, deg}` (peak magnitude, angle in degrees), the secondary of a transformer as `id:s`, `impedances[id]` for the
@@ -317,3 +318,40 @@ expanded, so a wire that ends on a faulty pin is moved to the open switch and th
   `out` has no leak. `short` of the inputs forces them to the same potential. Drift is not defined for an op-amp.
 - The inspector offers `open`, `short` (not for sources) and `drift` (loads and sources only) with the default pin; the question
   builder and the `diagnose` check treat these parts like any other part that can fail.
+
+## 13. Voltage regulators and transformers in transient analysis
+
+### Regulator
+
+`engine/regulator.js`, mirrored by `regulator_model.php`. Properties: `vout` (5; -30..30 V, magnitude at least 1 V, negative for
+a 79xx part), `vdrop` (2, 0..10 V), `iq` (0.005, 0..0.1 A) and `ilim` (1.5, 0.001..10 A). The output current $I_o$ flows from
+`in` to `out` through one branch row; the quiescent current `iq` flows from `in` to `gnd` unless the regulator is off. With
+$s$ the sign of `vout`, the states are:
+
+| State | Branch equation | Leaves the state |
+|---|---|---|
+| `off` | $I_o = 0$ | the input minus `vdrop` rises above the output voltage and above 0 |
+| `regulating` | $V_{out} - V_{gnd} = $ `vout` | to `dropout` when the input minus `vdrop` falls below |`vout`| |
+| `dropout` | $V_{out} - V_{in} = -s$ `vdrop` | to `regulating` when there is room again |
+| `limit` | $I_o = s$ `ilim` | when the output voltage rises above what the input allows |
+
+All comparisons are made on values multiplied by $s$, with a tolerance of 1e-6. A conducting regulator goes to `limit` when
+$I_o$ exceeds `ilim`, and to `off` when the current reverses or the input minus `vdrop` becomes negative. States are iterated
+together with the LED, fuse, op-amp and Newton states; all regulators start `off`. Results: `regulators[id]` = `state`, `vin`,
+`vout` (both against `gnd`) and `iout`; `voltages[id]` is the output voltage, `currents[id]` is $I_o$ and `powers[id]` the
+dissipated power. AC analysis uses the state at the bias point: a regulating part holds the output (zero AC output
+impedance), a part in dropout passes the input ripple. Faults: `open` only (pins `in` and `out`). Ripple rejection, line and
+load regulation and thermal protection are not modelled.
+
+Verifier: metric `regulator_state` (value `off`, `regulating`, `dropout` or `limit`).
+
+### Transformer in transient analysis
+
+The coupled model integrates $v_1 = L_1 i_1' + M i_2'$, $v_2 = M i_1' + L_2 i_2'$ (same $L_2$ and $M$ as in section 9) with the
+selected method; for a step $h' = h/2$ (trapezoidal) or $h$ (backward Euler) it is a Norton equivalent with
+$g = h' / (L_1 L_2 - M^2)$, $g_{11} = g L_2$, $g_{22} = g L_1$, $g_{12} = -g M$. Pins `s1` and `s2` of a coupled transformer have an
+extra leakage of 1e-8 S to ground, so that a secondary feeding only blocked diodes still converges. The ideal model is a
+branch row with $V_1 = n V_2$ and $i_2 = -n i_1$; it also passes DC, which a real transformer does not. Initial winding
+currents are zero, or those of the DC operating point with `ic` `dc`. Signals of the secondary: `v:ID:s`, `i:ID:s`, `p:ID:s`.
+
+Golden corpus `golden-power` (17 cases) is compared with tolerance 1e-9 + 1e-5 relative between JavaScript and PHP.
