@@ -59,6 +59,8 @@ const SIZES = {
     PHOTOTRANSISTOR: {w: 60, h: 80},
     OPTOCOUPLER: {w: 80, h: 80},
     LOGIC_GATE: {w: 80, h: 60},
+    LCR_METER: {w: 60, h: 40},
+    FREQ_COUNTER: {w: 60, h: 40},
     PMOS: {w: 60, h: 80},
     CAPACITOR: {w: 80, h: 40},
     INDUCTOR: {w: 80, h: 40},

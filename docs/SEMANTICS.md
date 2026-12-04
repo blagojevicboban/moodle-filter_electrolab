@@ -508,3 +508,29 @@ pins; all voltages are against ground.
   `0`, `1` or `x` (between the thresholds).
 - AC analysis reports `nonlinear_ac`. There is no propagation delay.
 - Golden corpus: tests/fixtures/golden-logic.
+
+## 21. Measuring instruments
+
+**Voltmeter and ammeter.** `display` 0 digital (default) or 1 analog (a needle, used when a range is set), `range` 0 to
+1000 (0 = not set, default), `class` 0.05 to 5 (default 1.5), voltmeter `rv` 0 to 1e9 Ω (0 = ideal, default), ammeter `ri`
+0 to 1000 Ω (default 0). The internal resistances are part of the DC, transient and AC analyses. With a range, DC results
+carry `meters[ID] = {range, class, absError, relError, over}`: absError = class * range / 100 in V or A, relError =
+100 * absError / |reading| in percent (null for a zero reading), over when |reading| > range.
+
+**Capacitors.** A DC run with `run.stored` adds `charges[ID] = C U` and `energies[ID] = C U² / 2`. The DC solution does not
+know how empty capacitors in series share a voltage (the node between them floats); a transient run from zero does. A
+circuit with `meta.readings = "tran"` shows on the drawing the values at the end of its oscilloscope run.
+
+**LCR meter.** `LCR_METER`, pins `p`, `n`, test frequency `f` 1 to 1e7 Hz (default 1000). It draws no current in DC and
+transient runs. Its reading (`run = {type: "lcr", id}`) switches every source of the circuit off (a voltage source becomes
+a short, a current source open), applies a sine of 1 V and frequency f to the pins and takes Z = V / I. Result:
+`{status, frequency, r, x, mag, deg, capacitance, inductance}` as a series equivalent: capacitance = -1 / (ω x) for x < 0,
+inductance = x / ω for x > 0, both null when |x| <= 1e-6 |Z|. `status` is `open` when no current flows. Parts without a
+small-signal model give `invalid` / `nonlinear_ac`; an id that is not an LCR meter gives `invalid` / `bad_ac`.
+
+**Frequency counter.** `FREQ_COUNTER`, pins `p`, `n`, gate time `gate` 0.001 to 100 s (default 0.1). It draws no current.
+A transient run adds `counters[ID] = {count, frequency, resolution}`: count = rising zero crossings of its voltage in the
+last gate time of the run, frequency = count / gate, resolution = 1 / gate; count and frequency are null when the run is
+shorter than the gate time. A signal that does not cross zero is not counted.
+
+- Golden corpus: tests/fixtures/golden-instr.

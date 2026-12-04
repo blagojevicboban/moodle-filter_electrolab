@@ -56,7 +56,7 @@ export function isDynamic(circuit) {
  */
 export function probeOptions(circuit) {
     const out = [];
-    circuit.nodes.filter((n) => !['GROUND', 'NOTE', 'OHMMETER'].includes(n.type)).forEach((n) => {
+    circuit.nodes.filter((n) => !['GROUND', 'NOTE', 'OHMMETER', 'LCR_METER'].includes(n.type)).forEach((n) => {
         const name = n.label || n.id;
         if (THREE_TYPES.includes(n.type)) {
             // Three-phase parts run as three expanded elements, one per phase (ids ID_a, ID_ra, ...).
@@ -79,7 +79,7 @@ export function probeOptions(circuit) {
             return;
         }
         out.push({spec: 'v:' + n.id, label: 'V(' + name + ')', unit: 'V'});
-        if (n.type !== 'VOLTMETER') {
+        if (n.type !== 'VOLTMETER' && n.type !== 'FREQ_COUNTER') {
             out.push({spec: 'i:' + n.id, label: 'I(' + name + ')', unit: 'A'});
         }
     });

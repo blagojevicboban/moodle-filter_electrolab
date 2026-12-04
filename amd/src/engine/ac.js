@@ -24,6 +24,7 @@
 
 import {validateCircuit, prepare, propsOf, biasPoint, expandCircuit} from './dc';
 import {opampGain, opampPole} from './opamp';
+import {meterCurrent} from './instruments';
 import {REG_ON, REG_DROPOUT} from './regulator';
 import {isTransformer, windingPins, windingProps} from './parts';
 import {DEPENDENT_PINS, DEPENDENT_BRANCH_PINS, stampDependent, dependentCurrent} from './dependent';
@@ -334,6 +335,9 @@ function solveAt(circuit, setup, freq, bias) {
             case 'SWITCH_SPDT':
                 admit(net(node, 'c'), net(node, p.pos === 0 ? 'a' : 'b'), G_CLOSED, 0);
                 break;
+            case 'VOLTMETER':
+                admit(net(node, 'p'), net(node, 'n'), meterCurrent(1, p.rv), 0);
+                break;
             case 'FUSE':
                 admit(net(node, 'a'), net(node, 'b'), G_CLOSED, 0);
                 break;
@@ -412,7 +416,9 @@ function solveAt(circuit, setup, freq, bias) {
         coupleNets(np, nn, row);
         voltageRow(row, np, nn, 1);
         stampDependent(are, pinNet, node, p, row);
-        if (node.type === 'BATTERY') {
+        if (node.type === 'AMMETER') {
+            are[row][row] -= p.ri;
+        } else if (node.type === 'BATTERY') {
             // Small signal: the EMF is constant, only the internal resistance remains.
             are[row][row] -= p.rint;
         } else if (node.type === 'INDUCTOR') {
@@ -532,7 +538,7 @@ function readAll(circuit, setup, freq, sol) {
                 break;
             case 'VOLTMETER':
                 v = vOf('p', 'n');
-                i = [0, 0];
+                i = [meterCurrent(v[0], p.rv), meterCurrent(v[1], p.rv)];
                 break;
             case 'SWITCH':
             case 'SWITCH_TIMED':
@@ -614,6 +620,69 @@ function addThreePhase(parts, res) {
         res.currents[id + ':n'] = Math.hypot(...neutral) < 1e-7 * biggest ? phasor(0, 0) : phasor(...neutral);
         res.powers[id + ':total'] = powerOf(phaseS.reduce(add, zero));
     });
+}
+
+/**
+ * Reading of an LCR meter: every source of the circuit is switched off, a test voltage of the meter frequency is applied to
+ * its pins and the impedance seen there is reported as a series resistance and a capacitance or inductance.
+ *
+ * @param {object} input circuit (electrolab-v1)
+ * @param {string} id LCR meter node id
+ * @returns {object} {status, frequency, r, x, mag, deg, capacitance, inductance}; status ok, open or an analysis error
+ */
+export function lcrReading(input, id) {
+    const error = validateCircuit(input);
+    const meter = error ? null : input.nodes.find((n) => n.id === id && n.type === 'LCR_METER');
+    if (!meter) {
+        return {status: 'invalid', error: error || 'bad_ac'};
+    }
+    const f = propsOf(meter).f;
+    const off = {
+        VOLTAGE_SOURCE: {voltage: 0}, CURRENT_SOURCE: {current: 0}, BATTERY: {emf: 0},
+        WAVE_SOURCE: {amplitude: 0, offset: 0, shape: 0},
+    };
+    const expanded = expandCircuit(input);
+    const test = id + '.test';
+    const circuit = {
+        ...expanded,
+        nodes: expanded.nodes.map((n) => (off[n.type] ? {...n, props: {...(n.props || {}), ...off[n.type]}} : n))
+            .concat([{id: test, type: 'WAVE_SOURCE', props: {shape: 0, amplitude: 1, offset: 0, frequency: f, phase: 0}}]),
+        wires: expanded.wires.concat([{id: test + '.p', from: test + ':p', to: id + ':p'},
+            {id: test + '.n', from: test + ':n', to: id + ':n'}]),
+    };
+    if (circuit.nodes.some((n) => NONLINEAR.includes(n.type))) {
+        return {status: 'invalid', error: 'nonlinear_ac'};
+    }
+    if (!onlySine(circuit)) {
+        return {status: 'invalid', error: 'ac_shape'};
+    }
+    const setup = prepare(circuit, false);
+    if (!setup) {
+        return {status: 'no_ground'};
+    }
+    const bias = operatingPoint(circuit);
+    if (bias && bias.status !== 'ok') {
+        return {status: bias.status};
+    }
+    const sol = solveAt(circuit, setup, f, bias);
+    if (!sol) {
+        return {status: 'short_circuit'};
+    }
+    // The raw branch current: the rounded readings would be too coarse for a few picofarads. The test voltage is 1 V.
+    const branch = sol.cur.get(test)[0];
+    const i = [-branch[0], -branch[1]];
+    if (Math.hypot(...i) < 1e-10) {
+        return {status: 'open'};
+    }
+    const [r, x] = div([1, 0], i);
+    const mag = Math.hypot(r, x);
+    const reactive = Math.abs(x) > 1e-6 * mag;
+    const w = 2 * Math.PI * f;
+    return {
+        status: 'ok', frequency: f, r: Math.abs(r) > 1e-6 * mag ? sig9(r) : 0, x: reactive ? sig9(x) : 0, mag: sig9(mag),
+        deg: round9(Math.atan2(x, r) * 180 / Math.PI),
+        capacitance: reactive && x < 0 ? sig9(-1 / (w * x)) : null, inductance: reactive && x > 0 ? sig9(x / w) : null,
+    };
 }
 
 /**
@@ -880,6 +949,9 @@ export function sweepMeasure(sweep, what, at = 0) {
  * @returns {object}
  */
 export function runAcCase(testCase) {
+    if (testCase.run.type === 'lcr') {
+        return lcrReading(testCase.circuit, testCase.run.id);
+    }
     const error = validateCircuit(testCase.circuit) || validateOptions(testCase.run);
     if (error) {
         return {valid: false, error};

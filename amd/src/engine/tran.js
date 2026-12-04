@@ -24,6 +24,7 @@
 
 import {validateCircuit, prepare, newStates, settle, collect, propsOf, expandCircuit} from './dc';
 import {isTransformer, windingPins} from './parts';
+import {countFrequency} from './instruments';
 
 export const MAX_STEPS = 20000;
 const START_FRACTION = 1e-6;
@@ -211,6 +212,10 @@ export function runTransient(input, opts) {
         advance(tran, res, circuit, setup.pinNet, r.sol);
         out.final = res;
     }
+    circuit.nodes.filter((n) => n.type === 'FREQ_COUNTER').forEach((node) => {
+        out.counters = out.counters || {};
+        out.counters[node.id] = countFrequency(out.t, out.voltages[node.id], propsOf(node).gate);
+    });
     return out;
 }
 
@@ -359,6 +364,9 @@ export function runTranCase(testCase) {
             sample.currents[id] = valueAt(run.t, run.currents[id], at);
         });
         out.samples.push(sample);
+    }
+    if (run.counters) {
+        out.counters = run.counters;
     }
     return out;
 }

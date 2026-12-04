@@ -1034,6 +1034,45 @@ Object.assign(BUILDERS, {
 {source: 'rv', start: 0, stop: 1, step: 0.01, x: 'n:rv:w', y: ['n:u1:y', 'n:u2:y']}),
 });
 
+// Measuring instruments: capacitor connections, the LCR meter, an analog voltmeter and the frequency counter.
+// The drawing of a capacitor exercise shows the readings at the end of the oscilloscope run: the capacitors start empty, and
+// the DC solution alone cannot tell how series capacitors share the voltage.
+const capacitorSet = (id, nodes, wires) => {
+    const circuit = build(id, nodes, wires, {tstop: 0.05, dt: 0.0001, method: 'be', ic: 'zero'});
+    circuit.meta.readings = 'tran';
+    return circuit;
+};
+const lcr = (id, label, x, y, f) => part(id, 'LCR_METER', label, x, y, {f});
+const analog = (id, label, x, y, rv) => part(id, 'VOLTMETER', label, x, y, {display: 1, range: 10, 'class': 1.5, rv});
+Object.assign(BUILDERS, {
+'cap_series': () => capacitorSet('cap_series', [
+    vsrc('v1', 'V1', 40, 160, 12), res('r1', 'R1', 140, 40, 1000), cap('c1', 'C1', 300, 40, 0.000002),
+    cap('c2', 'C2', 460, 40, 0.000003), vmeter('vm1', 'U1', 300, 140), vmeter('vm2', 'U2', 460, 140), gnd('gnd', 100, 280),
+], ['v1:p>r1:a', 'r1:b>c1:a', 'c1:b>c2:a', 'c2:b>v1:n', 'v1:n>gnd:gnd', 'c1:a>vm1:p', 'c1:b>vm1:n', 'c2:a>vm2:p', 'c2:b>vm2:n']),
+'cap_parallel': () => capacitorSet('cap_parallel', [
+    vsrc('v1', 'V1', 40, 160, 12), res('r1', 'R1', 140, 40, 1000), cap('c1', 'C1', 320, 60, 0.000002),
+    cap('c2', 'C2', 320, 160, 0.000003), vmeter('vm1', 'U', 320, 260), gnd('gnd', 100, 340),
+], ['v1:p>r1:a', 'r1:b>c1:a', 'c1:a>c2:a', 'c2:a>vm1:p', 'c1:b>c2:b', 'c2:b>vm1:n', 'vm1:n>v1:n', 'v1:n>gnd:gnd']),
+'cap_mixed': () => capacitorSet('cap_mixed', [
+    vsrc('v1', 'V1', 40, 200, 12), res('r1', 'R1', 100, 40, 1000), cap('c1', 'C1', 240, 40, 0.000006),
+    vmeter('vm1', 'U1', 240, 140), cap('c2', 'C2', 420, 40, 0.000001), cap('c3', 'C3', 420, 140, 0.000002),
+    vmeter('vm2', 'U23', 420, 240), gnd('gnd', 100, 320),
+], ['v1:p>r1:a', 'r1:b>c1:a', 'c1:b>c2:a', 'c2:a>c3:a', 'c3:a>vm2:p', 'c2:b>c3:b', 'c3:b>vm2:n', 'vm2:n>v1:n', 'v1:n>gnd:gnd',
+    'c1:a>vm1:p', 'c1:b>vm1:n']),
+'lcr_mixed': () => build('lcr_mixed', [
+    lcr('lcr1', 'LCR', 60, 160, 1000), cap('c1', 'C1', 180, 40, 0.000001), cap('c2', 'C2', 360, 40, 0.0000022),
+    cap('c3', 'C3', 360, 140, 0.0000047), gnd('gnd', 100, 280),
+], ['lcr1:p>c1:a', 'c1:b>c2:a', 'c2:a>c3:a', 'c2:b>c3:b', 'c3:b>lcr1:n', 'lcr1:n>gnd:gnd']),
+'analog_loading': () => build('analog_loading', [
+    vsrc('v1', 'V1', 40, 140, 10), res('r1', 'R1', 160, 40, 100000), res('r2', 'R2', 300, 140, 100000),
+    analog('vm1', 'V', 440, 140, 200000), gnd('gnd', 180, 280),
+], ['v1:p>r1:a', 'r1:b>r2:a', 'r2:b>v1:n', 'v1:n>gnd:gnd', 'r1:b>vm1:p', 'vm1:n>v1:n']),
+'freq_counter': () => build('freq_counter', [
+    gen('g1', 'G1', 60, 140, {shape: 0, amplitude: 5, offset: 0, frequency: 500, phase: 0}), res('r1', 'R1', 220, 60, 1000),
+    part('fc1', 'FREQ_COUNTER', 'Hz', 360, 140, {gate: 0.1}), gnd('gnd', 180, 280),
+], ['g1:p>r1:a', 'r1:b>fc1:p', 'fc1:n>g1:n', 'g1:n>gnd:gnd'], {tstop: 0.2, dt: 0.0001, method: 'trap', ic: 'zero'}),
+});
+
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
 export const PRESETS = [
     {id: 'ohms_law', group: 'dc'},
@@ -1097,6 +1136,11 @@ export const PRESETS = [
     {id: 'cmos_nand', group: 'semi'},
     {id: 'cmos_nor', group: 'semi'},
     {id: 'logic_levels', group: 'semi'},
+    {id: 'analog_loading', group: 'dc'},
+    {id: 'cap_series', group: 'tran'},
+    {id: 'cap_parallel', group: 'tran'},
+    {id: 'cap_mixed', group: 'tran'},
+    {id: 'freq_counter', group: 'tran'},
     {id: 'rc_charge', group: 'tran'},
     {id: 'rc_discharge', group: 'tran'},
     {id: 'rl_rise', group: 'tran'},
@@ -1107,6 +1151,7 @@ export const PRESETS = [
     {id: 'power_supply_full', group: 'tran'},
     {id: 'flyback_diode', group: 'tran'},
     {id: 'transistor_relay', group: 'tran'},
+    {id: 'lcr_mixed', group: 'ac'},
     {id: 'ac_rc_lowpass', group: 'ac'},
     {id: 'ac_cr_highpass', group: 'ac'},
     {id: 'ac_series_resonance', group: 'ac'},
@@ -1175,14 +1220,14 @@ export const CURRICULUM = [
         'generator_modes', 'generator_internal_r', 'generators_series_parallel', 'kirchhoff_two_loops',
         'potentials', 'superposition', 'thevenin', 'wheatstone', 'star_delta_transform', 'max_power', 'lamp_power',
         'rc_charge', 'rc_discharge', 'rl_rise', 'flyback_diode',
-        'inductor_geometry',
+        'inductor_geometry', 'cap_series', 'cap_parallel', 'cap_mixed', 'analog_loading',
     ]},
     {group: 'curriculum_fee2', presets: [
         'ac_phase_difference', 'ac_rc_lowpass', 'ac_cr_highpass', 'ac_series_resonance', 'ac_parallel_resonance',
         'ac_parallel_rlc_ammeters', 'ac_bandpass', 'ac_coil_pf', 'ac_power_factor_measure', 'ac_pf_correction',
         'rlc_ringing', 'ac_transformer', 'autotransformer_ratio', 'coupled_resonant', 'three_star_balanced', 'three_delta_load',
         'three_unbalanced', 'three_one_wattmeter', 'three_two_wattmeter', 'three_three_wattmeter',
-        'three_pf_correction',
+        'three_pf_correction', 'lcr_mixed', 'freq_counter',
     ]},
 ];
 
