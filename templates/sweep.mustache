@@ -1,0 +1,98 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template filter_electrolab/sweep
+
+    The characteristic panel: settings of a DC sweep, its graph and the downloads.
+
+    Example context (json):
+    {
+        "open": true,
+        "plotLabel": "Characteristic",
+        "sources": [{"value": "v1", "label": "V1", "selected": true}],
+        "params": [{"value": "", "label": "None", "selected": true}],
+        "start": 0, "stop": 5, "step": 0.05, "values": "",
+        "xs": [{"value": "x", "label": "V1 (swept)", "selected": true}],
+        "ys": [{"spec": "i:r1", "label": "I(R1)", "checked": true, "disabled": false}],
+        "logy": false, "loadv": "", "loadr": ""
+    }
+}}
+<details {{#open}}open{{/open}}>
+    <summary class="electrolab-heading">{{#str}} sweep_title, filter_electrolab {{/str}}</summary>
+    <div class="electrolab-scope-settings">
+        <label class="electrolab-field">
+            <span>{{#str}} sweep_source, filter_electrolab {{/str}}</span>
+            <select class="custom-select custom-select-sm" data-sweep="source">
+                {{#sources}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/sources}}
+            </select>
+        </label>
+        <label class="electrolab-field">
+            <span>{{#str}} sweep_start, filter_electrolab {{/str}}</span>
+            <input type="number" step="any" class="form-control form-control-sm" data-sweep="start" value="{{start}}">
+        </label>
+        <label class="electrolab-field">
+            <span>{{#str}} sweep_stop, filter_electrolab {{/str}}</span>
+            <input type="number" step="any" class="form-control form-control-sm" data-sweep="stop" value="{{stop}}">
+        </label>
+        <label class="electrolab-field">
+            <span>{{#str}} sweep_step, filter_electrolab {{/str}}</span>
+            <input type="number" step="any" class="form-control form-control-sm" data-sweep="step" value="{{step}}">
+        </label>
+        <label class="electrolab-field">
+            <span>{{#str}} sweep_param, filter_electrolab {{/str}}</span>
+            <select class="custom-select custom-select-sm" data-sweep="param">
+                {{#params}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/params}}
+            </select>
+        </label>
+        <label class="electrolab-field">
+            <span>{{#str}} sweep_values, filter_electrolab {{/str}}</span>
+            <input type="text" class="form-control form-control-sm" data-sweep="values" value="{{values}}">
+        </label>
+        <label class="electrolab-field">
+            <span>{{#str}} sweep_x, filter_electrolab {{/str}}</span>
+            <select class="custom-select custom-select-sm" data-sweep="x">
+                {{#xs}}<option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>{{/xs}}
+            </select>
+        </label>
+        <label class="electrolab-field">
+            <span>{{#str}} sweep_load_v, filter_electrolab {{/str}}</span>
+            <input type="number" step="any" class="form-control form-control-sm" data-sweep="loadv" value="{{loadv}}">
+        </label>
+        <label class="electrolab-field">
+            <span>{{#str}} sweep_load_r, filter_electrolab {{/str}}</span>
+            <input type="number" step="any" class="form-control form-control-sm" data-sweep="loadr" value="{{loadr}}" min="0">
+        </label>
+    </div>
+    <fieldset class="electrolab-scope-probes">
+        <legend>{{#str}} sweep_y, filter_electrolab {{/str}}</legend>
+        {{#ys}}
+        <label class="electrolab-check">
+            <input type="checkbox" data-sweep="y" data-spec="{{spec}}" {{#checked}}checked{{/checked}} {{#disabled}}disabled{{/disabled}}>
+            <span>{{label}}</span>
+        </label>
+        {{/ys}}
+        <label class="electrolab-check">
+            <input type="checkbox" data-sweep="logy" {{#logy}}checked{{/logy}}>
+            <span>{{#str}} sweep_log, filter_electrolab {{/str}}</span>
+        </label>
+    </fieldset>
+    <p class="electrolab-scope-error text-danger" data-region="sweep-error" role="alert"></p>
+    <canvas class="electrolab-scope-plot electrolab-sweep-plot" role="img" aria-label="{{plotLabel}}"></canvas>
+    <div class="electrolab-scope-cursors" data-region="sweep-readout" aria-live="polite"></div>
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-sweep-action="csv">{{#str}} export_csv, filter_electrolab {{/str}}</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-sweep-action="png">{{#str}} export_graph, filter_electrolab {{/str}}</button>
+</details>

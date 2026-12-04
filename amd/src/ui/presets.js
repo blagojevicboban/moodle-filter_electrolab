@@ -854,6 +854,54 @@ Object.assign({frequency: 1000, out: 'v:rl', phasors: ['v:vs', 'v:rl']}, AMP_AC)
 {frequency: 1000, out: 'v:vm1', phasors: ['v:vs', 'v:vm1'], fstart: 10, fstop: 100000, perDecade: 20}),
 });
 
+// Characteristics recorded with a DC sweep (circuit.meta.dcsweep).
+const swept = (circuit, dcsweep) => Object.assign(circuit, {meta: Object.assign({}, circuit.meta, {dcsweep})});
+const isrc = (id, label, x, y, current) => part(id, 'CURRENT_SOURCE', label, x, y, {current});
+const pot = (id, label, x, y, resistance) => part(id, 'POTENTIOMETER', label, x, y, {resistance, position: 0.5});
+Object.assign(BUILDERS, {
+'char_diode': () => swept(build('char_diode', [
+    vsrc('v1', 'V1', 40, 140, 5), res('r1', 'R1', 180, 40, 100), part('d1', 'DIODE', 'D1', 320, 40, DIODE_1N4007),
+    gnd('gnd', 80, 220),
+], ['v1:p>r1:a', 'r1:b>d1:a', 'd1:k>v1:n', 'v1:n>gnd:gnd']),
+{source: 'v1', start: 0, stop: 5, step: 0.05, x: 'v:d1', y: ['i:d1'], logy: true}),
+'char_zener': () => swept(build('char_zener', [
+    vsrc('v1', 'V1', 40, 140, 12), res('r1', 'R1', 180, 40, 220), part('z1', 'ZENER', 'DZ', 320, 120, ZENER_5V1),
+    gnd('gnd', 80, 220),
+], ['v1:p>r1:a', 'r1:b>z1:k', 'z1:a>v1:n', 'v1:n>gnd:gnd']),
+{source: 'v1', start: 0, stop: 15, step: 0.1, x: 'n:z1:k', y: ['i:r1']}),
+'char_bjt_input': () => swept(build('char_bjt_input', [
+    vsrc('v1', 'Vin', 40, 180, 1), res('rb', 'RB', 160, 80, 10000), npn('q1', 'Q1', 300, 140, NPN_BC547),
+    res('rc', 'RC', 300, 20, 100), vsrc('v2', 'Vcc', 460, 100, 10), gnd('gnd', 340, 300),
+], ['v1:p>rb:a', 'rb:b>q1:b', 'v2:p>rc:a', 'rc:b>q1:c', 'q1:e>gnd:gnd', 'v1:n>gnd:gnd', 'v2:n>gnd:gnd']),
+{source: 'v1', start: 0, stop: 2, step: 0.02, x: 'semi:q1:vbe', y: ['semi:q1:ib']}),
+'char_bjt_output': () => swept(build('char_bjt_output', [
+    isrc('i1', 'IB', 80, 180, 0.00003), npn('q1', 'Q1', 260, 120, NPN_BC547), vsrc('v1', 'VCE', 440, 100, 5),
+    gnd('gnd', 300, 300),
+], ['i1:p>q1:b', 'i1:n>gnd:gnd', 'v1:p>q1:c', 'q1:e>gnd:gnd', 'v1:n>gnd:gnd']),
+{source: 'v1', start: 0, stop: 10, step: 0.1, param: {id: 'i1', values: [0.00001, 0.00002, 0.00003, 0.00004, 0.00005]},
+    x: 'semi:q1:vce', y: ['semi:q1:ic'], load: {v: 10, r: 600}}),
+'char_mosfet': () => swept(build('char_mosfet', [
+    vsrc('vg', 'VGS', 80, 180, 3), part('m1', 'NMOS', 'M1', 260, 120, Object.assign({}, MOS_2N7000, {model: '2N7000'})),
+    vsrc('v1', 'VDS', 440, 100, 5), gnd('gnd', 300, 300),
+], ['vg:p>m1:g', 'vg:n>gnd:gnd', 'v1:p>m1:d', 'm1:s>gnd:gnd', 'v1:n>gnd:gnd']),
+{source: 'v1', start: 0, stop: 10, step: 0.1, param: {id: 'vg', values: [2.5, 3, 3.5, 4]}, x: 'semi:m1:vds',
+    y: ['semi:m1:id']}),
+'char_ce_transfer': () => swept(build('char_ce_transfer', [
+    vsrc('v1', 'Vin', 40, 180, 1), res('rb', 'RB', 160, 80, 22000), npn('q1', 'Q1', 300, 140, NPN_100),
+    res('rc', 'RC', 300, 20, 1000), vsrc('v2', 'Vcc', 460, 100, 10), vmeter('vm1', 'Vout', 460, 200),
+    gnd('gnd', 340, 300),
+], ['v1:p>rb:a', 'rb:b>q1:b', 'v2:p>rc:a', 'rc:b>q1:c', 'q1:e>gnd:gnd', 'v1:n>gnd:gnd', 'v2:n>gnd:gnd', 'q1:c>vm1:p',
+    'vm1:n>gnd:gnd']),
+{source: 'v1', start: 0, stop: 5, step: 0.05, x: 'x', y: ['n:q1:c']}),
+'opamp_transfer': () => swept(build('opamp_transfer', [
+    vsrc('v1', 'V+', 40, 40, 3), vsrc('v2', 'V-', 40, 280, 3), pot('rv', 'RV', 140, 160, 1000),
+    res('r1', 'R1', 280, 100, 10000), res('r2', 'R2', 420, 20, 100000), amp('u1', 'U1', 420, 100),
+    vmeter('vm1', 'Vout', 560, 180), gnd('gnd', 80, 180), gnd('gnd2', 400, 220), gnd('gnd3', 600, 260),
+], ['v1:p>rv:a', 'v1:n>gnd:gnd', 'v2:p>gnd:gnd', 'v2:n>rv:b', 'rv:w>r1:a', 'r1:b>u1:inn', 'r2:a>u1:inn', 'r2:b>u1:out',
+    'u1:inp>gnd2:gnd', 'u1:out>vm1:p', 'vm1:n>gnd3:gnd']),
+{source: 'rv', start: 0, stop: 1, step: 0.01, x: 'n:rv:w', y: ['n:u1:out']}),
+});
+
 /** Presets in menu order, with the teaching unit they belong to (a language string group_<group>). */
 export const PRESETS = [
     {id: 'ohms_law', group: 'dc'},
@@ -881,6 +929,13 @@ export const PRESETS = [
     {id: 'fault_series_short', group: 'fault'},
     {id: 'fault_divider_drift', group: 'fault'},
     {id: 'fault_bjt_base_open', group: 'fault'},
+    {id: 'char_diode', group: 'char'},
+    {id: 'char_zener', group: 'char'},
+    {id: 'char_bjt_input', group: 'char'},
+    {id: 'char_bjt_output', group: 'char'},
+    {id: 'char_mosfet', group: 'char'},
+    {id: 'char_ce_transfer', group: 'char'},
+    {id: 'opamp_transfer', group: 'char'},
     {id: 'diode_forward', group: 'semi'},
     {id: 'zener_regulator', group: 'semi'},
     {id: 'regulator_dropout', group: 'semi'},
@@ -955,7 +1010,8 @@ export const PRESETS = [
  */
 export const CURRICULUM = [
     {group: 'curriculum_electronics', presets: [
-        'diode_forward', 'zener_regulator', 'bjt_fixed_bias', 'mosfet_switch', 'led_switch', 'bjt_divider_bias',
+        'diode_forward', 'char_diode', 'zener_regulator', 'char_zener', 'char_bjt_input', 'char_bjt_output', 'char_mosfet',
+        'char_ce_transfer', 'opamp_transfer', 'bjt_fixed_bias', 'mosfet_switch', 'led_switch', 'bjt_divider_bias',
         'ce_amplifier', 'hybrid_pi_ce',
         'amp_rin_rout', 'cs_amplifier', 'opamp_noninverting', 'opamp_inverting', 'opamp_summing', 'opamp_difference',
         'half_wave_rectifier', 'bridge_rectifier',
