@@ -515,6 +515,7 @@ $string['regulator_limit'] = 'Струјно ограничење';
 $string['regulator_off'] = 'Искључен';
 $string['regulator_regulating'] = 'Регулише';
 $string['reset'] = 'Ресетуј коло';
+$string['rotate'] = 'Ротирај 90° (R)';
 $string['scope_error_bad_tran'] = 'Трајање и временски корак морају бити позитивни, а корак не сме бити већи од трајања.';
 $string['scope_error_too_many_steps'] = 'Превише временских корака (граница је 20000): повећајте корак или смањите трајање.';
 $string['scope_final'] = 'Крајња';

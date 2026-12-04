@@ -17,12 +17,7 @@ Faze F1–F12 su spojene u `main` (filter PR #7–#17, qtype PR #1–#10). Faze 
 - **CHANGELOG i verzija** u sva tri plugin-a: filter PR #2, #4 i #7 nadalje i qtype PR #1 nadalje još nisu upisani u CHANGELOG.
   Sva tri plugin-a dobijaju isti `version` (`tiny` i `qtype` zavise od `filter_electrolab`); release radi release manager.
 
-## 2. Primećeno u radu
-
-- **qtype**: provera `table` u pitanju koje je napravio nastavnik bez uključene opcije za prikaz analize (`showanalyzer`)
-  ne daje učeniku tabelu merenja. Predlog: forma pitanja to uključi sama ili upozori nastavnika.
-
-## 3. Van ElectroLab-a
+## 2. Van ElectroLab-a
 
 Kulonov zakon, električno polje (linije sila, vektor polja), magnetno polje provodnika i navojka, Lorencova i
 elektrodinamička sila, histerezis, DC motor i generator, obrtno magnetno polje: to nisu kola nego polja. Ako se rade, to je
@@ -35,17 +30,6 @@ maintainera da li je to u opsegu ElectroLab-a.
 
 Predlog (2026-12-04) za unapređenje crtanja i preglednosti šema u oba plugina (`filter_electrolab` i `filter_logiclab`),
 bez teških eksternih zavisnosti (čist JS/SVG, 100 % kompatibilno sa Moodle AMD i postojećim presetima / `qtype` ocenjivanjem).
-
-### E1: Rotacija komponenata (`0°/90°/180°/270°`, S) **[dizajn]**
-
-- **Model podataka**: opciono polje `rot: 0 | 90 | 180 | 270` na čvoru (podrazumevano `0`, pa svi postojeći preseti i
-  pitanja rade bez izmena; netlista i simulacija ostaju nepromenjeni). Opciono kasnije `flip` za tranzistore/OpAmp.
-- **Geometrija i SVG** (`ui/geometry.js`, `ui/canvas.js`): `sizeOf(node)` zamenjuje `w` i `h` za `90°/270°`;
-  `pinPositions(node)` rotira pinove na mreži `GRID = 20`; `pinDirection()` već podržava sve 4 strane. Rotira se samo
-  simbol komponente, dok **oznake (`label`, vrednost, očitavanja) ostaju uspravne** i pomeraju se sa strane kod
-  vertikalnih elemenata.
-- **UX**: taster `R` (`Shift+R` za `-90°`) + dugme „Rotiraj 90°“ u toolbar-u / inspektoru (zbog tableta i pristupačnosti)
-  + desni klik na komponentu (odlučiti: brza rotacija `+90°` ili mali kontekstni meni *Rotiraj / Flip / Obriši*).
 
 ### E2: Spojnice (čvorovi za grananje) i ortogonalni A\* ruter (M) **[dizajn]**
 
