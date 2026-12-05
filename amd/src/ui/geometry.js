@@ -14,7 +14,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Geometry of components: size, pin positions and rotation.
+ * Geometry of components: size, pin positions, mirroring and rotation.
  *
  * @module     filter_electrolab/ui/geometry
  * @copyright  2026 Boban Blagojević
@@ -122,6 +122,16 @@ export function rotationOf(node) {
 }
 
 /**
+ * Is the symbol of a node mirrored? The mirroring is left to right and comes before the rotation.
+ *
+ * @param {object} node circuit node
+ * @returns {boolean}
+ */
+export function flippedOf(node) {
+    return !['JUNCTION', 'NOTE'].includes(node.type) && node.flip === true;
+}
+
+/**
  * Size of a node as it is drawn without rotation.
  *
  * @param {object} node circuit node
@@ -143,13 +153,13 @@ export function sizeOf(node) {
 }
 
 /**
- * A point of the unrotated symbol after the rotation of the node, relative to the node origin.
+ * A point of the unrotated symbol after the rotation of the node only.
  *
  * @param {object} node circuit node
  * @param {{x: number, y: number}} p point
  * @returns {{x: number, y: number}}
  */
-export function rotatePoint(node, p) {
+function turnPoint(node, p) {
     const {w, h} = baseSizeOf(node);
     switch (rotationOf(node)) {
         case 90:
@@ -164,18 +174,33 @@ export function rotatePoint(node, p) {
 }
 
 /**
- * SVG transform that turns the unrotated symbol of a node into place.
+ * A point of the symbol as it is defined, after the mirroring and rotation of the node, relative to the node origin.
  *
  * @param {object} node circuit node
- * @returns {string} empty without a rotation
+ * @param {{x: number, y: number}} p point
+ * @returns {{x: number, y: number}}
  */
-export function rotationTransform(node) {
+export function placePoint(node, p) {
+    return turnPoint(node, flippedOf(node) ? {x: baseSizeOf(node).w - p.x, y: p.y} : p);
+}
+
+/**
+ * SVG transform that mirrors and turns the symbol of a node into place.
+ *
+ * @param {object} node circuit node
+ * @returns {string} empty for a symbol that stands as it is defined
+ */
+export function symbolTransform(node) {
+    const parts = [];
     const rot = rotationOf(node);
-    if (!rot) {
-        return '';
+    if (rot) {
+        const shift = turnPoint(node, {x: 0, y: 0});
+        parts.push(`translate(${shift.x},${shift.y}) rotate(${rot})`);
     }
-    const shift = rotatePoint(node, {x: 0, y: 0});
-    return `translate(${shift.x},${shift.y}) rotate(${rot})`;
+    if (flippedOf(node)) {
+        parts.push(`translate(${baseSizeOf(node).w},0) scale(-1,1)`);
+    }
+    return parts.join(' ');
 }
 
 /**
@@ -203,7 +228,30 @@ export function rotateNode(node, turns) {
 }
 
 /**
- * Pin positions relative to the node origin, with the rotation applied.
+ * Mirror a node left to right as it stands in the drawing. The body keeps its place. A turned symbol is mirrored by
+ * mirroring it before the opposite turn, so that doing it twice restores the node.
+ *
+ * @param {object} node circuit node, changed in place
+ */
+export function flipNode(node) {
+    if (['JUNCTION', 'NOTE'].includes(node.type)) {
+        return;
+    }
+    const rot = (360 - rotationOf(node)) % 360;
+    if (rot) {
+        node.rot = rot;
+    } else {
+        delete node.rot;
+    }
+    if (flippedOf(node)) {
+        delete node.flip;
+    } else {
+        node.flip = true;
+    }
+}
+
+/**
+ * Pin positions relative to the node origin, with mirroring and rotation applied.
  *
  * @param {object} node circuit node
  * @returns {{pins: object}} map from pin name to {x, y}
@@ -224,7 +272,7 @@ export function pinPositions(node) {
         result.pins[names[1]] = {x: w, y: h / 2};
     }
     Object.keys(result.pins).forEach((name) => {
-        result.pins[name] = rotatePoint(node, result.pins[name]);
+        result.pins[name] = placePoint(node, result.pins[name]);
     });
     return result;
 }

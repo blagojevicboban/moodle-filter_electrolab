@@ -35,6 +35,8 @@ const BODY_COST = 1000;
 const BODY_LENGTH_COST = 20;
 const OVERLAP_COST = 40;
 const CROSS_COST = 250;
+// Radius of the arc with which a wire hops over a wire of another net.
+const HOP = 5;
 
 /**
  * Exit direction of a DC pin: away from the body; 0, 0 for a junction.
@@ -341,13 +343,56 @@ export function routeDc(a, b, obstacles, taken, net) {
 }
 
 /**
+ * Path data of one wire as it is drawn: where a horizontal piece crosses a wire of another net it hops over it with an
+ * arc, so that a crossing cannot be read as a connection. Crossings close to each other share one arc; one too close to
+ * a corner of this wire is drawn straight.
+ *
+ * @param {object[]} own segments of the wire in drawing order, each with a net
+ * @param {object[]} all segments of all wires
+ * @returns {string} SVG path data
+ */
+function hopData(own, all) {
+    if (!own.length) {
+        return '';
+    }
+    let d = `M${own[0].x1},${own[0].y1}`;
+    own.forEach((s) => {
+        const spans = [];
+        if (s.y1 === s.y2) {
+            const lo = Math.min(s.x1, s.x2);
+            const hi = Math.max(s.x1, s.x2);
+            all.filter((o) => o.net !== s.net && o.x1 === o.x2 && o.x1 - HOP > lo && o.x1 + HOP < hi &&
+                Math.min(o.y1, o.y2) < s.y1 && s.y1 < Math.max(o.y1, o.y2))
+                .map((o) => o.x1)
+                .sort((p, q) => p - q)
+                .forEach((x) => {
+                    const last = spans[spans.length - 1];
+                    if (last && x - HOP <= last[1]) {
+                        last[1] = x + HOP;
+                    } else {
+                        spans.push([x - HOP, x + HOP]);
+                    }
+                });
+        }
+        const right = s.x2 > s.x1;
+        (right ? spans : spans.reverse()).forEach(([from, to]) => {
+            const [first, second] = right ? [from, to] : [to, from];
+            d += ` L${first},${s.y1} A${(to - from) / 2},${HOP} 0 0 ${right ? 1 : 0} ${second},${s.y1}`;
+        });
+        d += ` L${s.x2},${s.y2}`;
+    });
+    return d;
+}
+
+/**
  * Route all wires of a drawing: one after another, then once more each with all the others in place, which removes most of
  * the crossings that come from the order of the wires. Hand-shaped wires keep their path; the others route around them.
  *
  * @param {{a: object, b: object, net: string, via: object[]}[]} wires pins, net and optional waypoints of every wire
  * @param {object[]} obstacles component bodies
  * @param {boolean} [refine] run the second pass
- * @returns {{paths: string[], segments: object[]}} SVG path data per wire and the routed segments with their nets
+ * @returns {{paths: string[], drawn: string[], segments: object[]}} per wire the SVG path data of its corners and the path
+ *     as drawn, with hops over other nets; the routed segments with their nets
  */
 export function routeAll(wires, obstacles, refine = true) {
     const own = [];
@@ -373,7 +418,8 @@ export function routeAll(wires, obstacles, refine = true) {
     if (refine) {
         wires.forEach((w, i) => route(i));
     }
-    return {paths, segments: [].concat(...own)};
+    const all = [].concat(...own);
+    return {paths, drawn: wires.map((w, i) => hopData(own[i] || [], all)), segments: all};
 }
 
 /**

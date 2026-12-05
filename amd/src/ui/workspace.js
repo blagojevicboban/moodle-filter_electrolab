@@ -31,7 +31,7 @@ import {AcPanel, isAc, settingsOf as acSettings} from './acpanel';
 import {analyzeAc} from '../engine/ac';
 import {History} from './history';
 import {PRESETS, CURRICULUM, getPreset} from './presets';
-import {sizeOf, rotateNode, GRID} from './geometry';
+import {sizeOf, rotateNode, flipNode, GRID} from './geometry';
 import {connectEnds, tidyJunctions} from './junctions';
 import {waypointsOf, setWaypoints} from './waypoints';
 import {t} from './strings';
@@ -371,6 +371,7 @@ export class Workspace {
             onToggle: (id) => this.toggle(id),
             onMove: (id, x, y, final) => this.moveNode(id, x, y, final),
             onRotate: (turns) => this.rotate(turns),
+            onFlip: () => this.flip(),
             onBranch: (from, to, waypoints) => this.branch(from, to, waypoints),
             onConnect: (from, to, waypoints) => this.connect(from, to, waypoints),
             onShape: (id, waypoints, final) => this.shapeWire(id, waypoints, final),
@@ -690,6 +691,17 @@ export class Workspace {
     }
 
     /**
+     * Mirror the selected node left to right; whoever may turn it may mirror it.
+     */
+    flip() {
+        const node = this.selection && this.selection.type === 'node' ? this.node(this.selection.id) : null;
+        if (node && this.canRotate(node)) {
+            flipNode(node);
+            this.commit();
+        }
+    }
+
+    /**
      * Connect two ends of which at least one is a point on a wire: that wire is split by a junction there.
      *
      * @param {{pin: string}|{wire: string, point: object}} from first end
@@ -963,6 +975,7 @@ export class Workspace {
             'add': () => this.addNode(button.dataset.type),
             'delete': () => this.deleteSelection(),
             'rotate': () => this.rotate(1),
+            'flip': () => this.flip(),
             'toggle-wire-lock': () => this.toggleWireLock(),
             'auto-route': () => this.selection && this.shapeWire(this.selection.id, [], true),
             'predict-compare': () => this.comparePrediction(button.dataset.id),
