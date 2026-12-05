@@ -105,6 +105,7 @@ $string['fault_short'] = 'Кратак спој';
 $string['fault_title'] = 'Квар (сакривен од ученика)';
 $string['filtername'] = 'ElectroLab симулатор електричних кола';
 $string['fit'] = 'Прилагоди приказу';
+$string['flip'] = 'Пресликај лево-десно (F)';
 $string['fullscreen'] = 'Цео екран';
 $string['fuse_blown'] = 'Прегорео';
 $string['fuse_ok'] = 'Исправан';

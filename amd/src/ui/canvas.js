@@ -22,7 +22,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {sizeOf, baseSizeOf, pinPositions, rotationOf, rotationTransform, rotatePoint, GRID} from './geometry';
+import {sizeOf, baseSizeOf, pinPositions, rotationOf, symbolTransform, placePoint, GRID} from './geometry';
 import {routeAll, junctionDots, pinDirection, dcNets} from './dcroute';
 import {nearestOnPath} from './junctions';
 import {waypointsOf, moveSegment, tidyPath} from './waypoints';
@@ -163,7 +163,7 @@ export class Canvas {
     /**
      * @param {Element} host element that will contain the svg
      * @param {object} options editable flag and callbacks onToggle, onMove, onConnect, onSelect, onDelete, onNudge, onRotate,
-     *     onBranch, onShape
+     *     onFlip, onBranch, onShape
      */
     constructor(host, options) {
         this.host = host;
@@ -345,7 +345,7 @@ export class Canvas {
             }
             classOfNet.set(nets.get(wire.from), state);
             const cls = 'electrolab-wire ' + state;
-            svgEl('path', {'d': d, 'class': cls + (selected ? ' selected' : '') + (wire.locked ? ' locked' : ''),
+            svgEl('path', {'d': routed.drawn[i], 'class': cls + (selected ? ' selected' : '') + (wire.locked ? ' locked' : ''),
                 'aria-hidden': 'true'}, wires);
             const hit = svgEl('path', {'d': d, 'class': 'electrolab-wire-hit', 'data-wire': wire.id}, wires);
             const title = svgEl('title', {}, hit);
@@ -472,7 +472,7 @@ export class Canvas {
         g.setAttribute('role', 'img');
         g.setAttribute('aria-label', t('node_aria', {type: t('type_' + node.type), label: node.label || node.id,
             value: this.nodeValue(node)}));
-        const turn = rotationTransform(node);
+        const turn = symbolTransform(node);
         const body = turn ? svgEl('g', {'transform': turn}, g) : g;
         this.drawBody(body, node);
         if (turn) {
@@ -511,11 +511,11 @@ export class Canvas {
     }
 
     /**
-     * Keep the texts of a turned symbol readable: a sign inside the symbol turns with it but stays upright, a reading
+     * Keep the texts of a turned or mirrored symbol readable: a sign inside the symbol moves with it but stays upright, a reading
      * below the symbol moves below the turned part, or beside it when the part stands upright.
      *
      * @param {Element} g node group
-     * @param {Element} body turned group of the symbol
+     * @param {Element} body transformed group of the symbol
      * @param {object} node circuit node
      */
     uprightTexts(g, body, node) {
@@ -526,7 +526,7 @@ export class Canvas {
             const y = Number(el.getAttribute('y'));
             if (y <= base.h) {
                 // The baseline is about 4 units below the middle of the text, which is what has to be turned.
-                const at = rotatePoint(node, {x, y: y - 4});
+                const at = placePoint(node, {x, y: y - 4});
                 el.setAttribute('x', at.x);
                 el.setAttribute('y', at.y + 4);
                 el.setAttribute('text-anchor', 'middle');
@@ -1440,6 +1440,9 @@ export class Canvas {
         } else if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey) {
             e.preventDefault();
             this.options.onRotate(e.shiftKey ? -1 : 1);
+        } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            this.options.onFlip();
         } else if (arrows[e.key]) {
             e.preventDefault();
             this.options.onNudge(arrows[e.key][0] * GRID, arrows[e.key][1] * GRID);

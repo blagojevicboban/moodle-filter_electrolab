@@ -105,6 +105,7 @@ $string['fault_short'] = 'Short circuit';
 $string['fault_title'] = 'Fault (hidden from students)';
 $string['filtername'] = 'ElectroLab Viewer';
 $string['fit'] = 'Fit to view';
+$string['flip'] = 'Flip left to right (F)';
 $string['fullscreen'] = 'Full screen';
 $string['fuse_blown'] = 'Blown';
 $string['fuse_ok'] = 'Intact';
