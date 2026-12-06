@@ -502,3 +502,14 @@ html.electrolab-noscroll body {
 .electrolab-workspace.electrolab-fullscreen .electrolab-svg {
     min-height: 70vh;
 }
+
+/* Colour themes (filter_electrolab/theme): dark and high contrast turn the colours of the workspace round. */
+.electrolab-workspace[data-labtheme="vs-dark"] {
+    background-color: #fff;
+    filter: invert(0.92) hue-rotate(180deg);
+}
+
+.electrolab-workspace[data-labtheme="hc-black"] {
+    background-color: #fff;
+    filter: invert(1) hue-rotate(180deg) contrast(1.5);
+}
