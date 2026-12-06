@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1 (2026-12-06)
+
+- Rearranged all 122 built-in exercises with upright sources, shunt elements, diodes, bridge legs and mirrored transistors (`rot`/`flip`) for clean textbook schematics with zero wire-body collisions and minimal crossings.
+- Inspector pin dropdowns now show the actually connected pin from the circuit wires instead of always showing *(not connected)*, and selecting *(not connected)* disconnects unlocked wires on that pin.
+- Selecting `GROUND` and other stroke-only symbols now highlights them in the selection colour.
+
 ## 1.2.0 (2026-12-06)
 
 - Editor: mirror parts left to right (`F` key or *Flip left to right* in properties) and draw a small arc where unconnected wires cross.

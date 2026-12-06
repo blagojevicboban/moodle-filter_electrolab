@@ -140,7 +140,8 @@
     cursor: default;
 }
 
-.electrolab-svg .electrolab-node.selected .electrolab-body {
+.electrolab-svg .electrolab-node.selected .electrolab-body,
+.electrolab-svg .electrolab-node.selected .electrolab-dc-stroke {
     stroke: var(--el-select);
     stroke-width: 3;
 }

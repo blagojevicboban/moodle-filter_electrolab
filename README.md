@@ -2,7 +2,7 @@
 
 `filter_electrolab` renders and runs interactive ElectroLab circuits in Moodle text. ElectroLab is the analog electronics and electrical engineering plugin family (`filter_electrolab`, `tiny_electrolab`, `qtype_electrolab`).
 
-Version 1.2.0 (stable) includes 122 built-in exercises across:
+Version 1.2.1 (stable) includes 122 built-in exercises across:
 
 - DC networks: voltage and current sources, resistors, potentiometers, SPST/SPDT switches, lamps, fuses, LEDs, voltmeters, ammeters, wattmeters and ohmmeters (Thevenin resistance).
 - Semiconductors: diodes, Schottky and Zener diodes, NPN/PNP BJTs and NMOS/PMOS MOSFETs with part-number presets.

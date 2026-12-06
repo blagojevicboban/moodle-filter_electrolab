@@ -1070,7 +1070,21 @@ export class Workspace {
                 node.props = node.props || {};
                 node.props.pos = Number(value) ? 1 : 0;
             }),
-            'connect-pin': () => node && this.connect(value, node.id + ':' + field.dataset.pin),
+            'connect-pin': () => {
+                if (!node) {
+                    return;
+                }
+                const key = node.id + ':' + field.dataset.pin;
+                if (!value) {
+                    const before = this.circuit.wires.length;
+                    this.circuit.wires = this.circuit.wires.filter((w) => w.locked || (w.from !== key && w.to !== key));
+                    if (this.circuit.wires.length !== before) {
+                        this.commit();
+                    }
+                } else {
+                    this.connect(value, key);
+                }
+            },
         };
         if (handlers[field.dataset.action]) {
             handlers[field.dataset.action]();
@@ -1182,14 +1196,22 @@ export class Workspace {
                 sources.push({value: n.id + ':' + pin, label: (n.label || n.id) + ' (' + pin + ')'});
             });
         });
-        return (pinsOf(node) || []).map((name) => ({
-            name,
-            fixed: false,
-            text: t('connect_pin', name),
-            options: [{value: '', label: t('unconnected'), selected: true}].concat(
-                sources.filter((s) => s.value !== node.id + ':' + name)
-                    .map((s) => ({value: s.value, label: s.label, selected: false}))),
-        }));
+        return (pinsOf(node) || []).map((name) => {
+            const key = node.id + ':' + name;
+            const wire = this.circuit.wires.find((w) => w.from === key || w.to === key);
+            let peer = '';
+            if (wire) {
+                peer = wire.from === key ? wire.to : wire.from;
+            }
+            return {
+                name,
+                fixed: false,
+                text: t('connect_pin', name),
+                options: [{value: '', label: t('unconnected'), selected: !peer}].concat(
+                    sources.filter((s) => s.value !== key)
+                        .map((s) => ({value: s.value, label: s.label, selected: s.value === peer}))),
+            };
+        });
     }
 
     /**
