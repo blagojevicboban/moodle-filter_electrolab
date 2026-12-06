@@ -44,7 +44,16 @@ class text_filter extends \core_filters\text_filter {
         if (!is_string($text) || strpos($text, 'data-electrolab') === false) {
             return $text;
         }
-        $PAGE->requires->js_call_amd('filter_electrolab/viewer', 'init');
+        // The class view and follow the teacher: students keep their copies, teachers see the class and broadcast.
+        $context = $PAGE->context;
+        $work = ['contextid' => $context->id, 'share' => false, 'view' => false, 'broadcast' => false, 'follow' => false];
+        if (isloggedin() && !isguestuser() && $context->get_course_context(false)) {
+            $work['share'] = has_capability('filter/electrolab:sharework', $context);
+            $work['view'] = has_capability('filter/electrolab:viewclasswork', $context);
+            $work['broadcast'] = has_capability('filter/electrolab:broadcast', $context);
+            $work['follow'] = !$work['broadcast'];
+        }
+        $PAGE->requires->js_call_amd('filter_electrolab/viewer', 'init', [$work]);
         return $text;
     }
 }
