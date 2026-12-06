@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 (2026-12-06)
+
+- Editor: mirror parts left to right (`F` key or *Flip left to right* in properties) and draw a small arc where unconnected wires cross.
+- Colour theme button beside full screen: switch between light, dark and high contrast; the choice is saved in the browser under `codelab_theme` and shared across lab plugins.
+- Aligned plugin names with the Moodle Marketplace listings (ElectroLab Viewer, ElectroLab for TinyMCE).
+
 ## 1.1.0 (2026-12-05)
 
 - Curriculum 2024: 59 new exercises, 122 in total, and menu groups that list the exercises of Electronics and of the Fundamentals of electrical engineering in syllabus order.
