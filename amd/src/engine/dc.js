@@ -29,14 +29,14 @@ import {
 import {
     THY_TYPES, THY_PINS, THY_DEFAULTS, THY_RANGES, newThyristor, thyristorBranches, triggerThyristor, releaseThyristor,
     readThyristorValues,
-} from './thyristor';
+} from './thyristor-lazy';
 import {
     LOGIC_TYPES, LOGIC_PINS, LOGIC_DEFAULTS, LOGIC_RANGES, logicOk, newGate, gateBranches, updateGate, readGate,
-} from './logic';
+} from './logic-lazy';
 import {
     INSTRUMENT_TYPES, INSTRUMENT_PINS, INSTRUMENT_DEFAULTS, INSTRUMENT_RANGES, accuracy, precise, meterCurrent,
-} from './instruments';
-import {OPTO_TYPES, OPTO_PINS, OPTO_DEFAULTS, OPTO_RANGES, expandOpto} from './opto';
+} from './instruments-lazy';
+import {OPTO_TYPES, OPTO_PINS, OPTO_DEFAULTS, OPTO_RANGES, expandOpto} from './opto-lazy';
 import {
     OPAMP_TYPES, OPAMP_PINS, OPAMP_DEFAULTS, OPAMP_RANGES, OPAMP_SWITCHES, opampGain, opampLagFactor, opampNextState,
     opampRailsOk,
@@ -44,17 +44,17 @@ import {
 import {
     REGULATOR_TYPES, REGULATOR_PINS, REGULATOR_DEFAULTS, REGULATOR_RANGES, REG_OFF, REG_ON, REG_DROPOUT, REG_LIMIT, REG_NAMES,
     regulatorOk, regulatorSign, regulatorNextState,
-} from './regulator';
+} from './regulator-lazy';
 import {
     THREE_TYPES, THREE_PINS, THREE_DEFAULTS, THREE_RANGES, THREE_SWITCHES, expandThree,
 } from './three';
 import {
     PART_TYPES, PART_PINS, PART_DEFAULTS, PART_RANGES, EXTRA_DEFAULTS, EXTRA_RANGES, derivedOk, applyDerived, isTransformer,
     windingPins, windingProps,
-} from './parts';
+} from './parts-lazy';
 import {
     DEPENDENT_TYPES, DEPENDENT_PINS, DEPENDENT_DEFAULTS, DEPENDENT_RANGES, DEPENDENT_BRANCH_PINS, stampDependent, dependentCurrent,
-} from './dependent';
+} from './dependent-lazy';
 import {applyFaults, faultValid} from './faults';
 
 const SCHEMA = 'electrolab-v1';

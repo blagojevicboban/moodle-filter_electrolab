@@ -26,7 +26,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {PRESETS, CURRICULUM, getPreset} from '../../amd/src/ui/presets.js';
+import {PRESETS, CURRICULUM, getPreset} from '../../amd/src/ui/presets-lazy.js';
 import {validateCircuit, solveCircuit} from '../../amd/src/engine/dc.js';
 import {analyzeAc, sweepAc, admittanceOf} from '../../amd/src/engine/ac.js';
 import {runSweep, sweepSignal, sweepMeasure} from '../../amd/src/engine/dcsweep.js';

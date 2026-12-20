@@ -28,8 +28,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {runCase, solveCircuit} from '../../amd/src/engine/dc.js';
 import {runAcCase} from '../../amd/src/engine/ac.js';
-import {ldrResistance, OPTO_DEFAULTS} from '../../amd/src/engine/opto.js';
-import {getPreset} from '../../amd/src/ui/presets.js';
+import {ldrResistance, OPTO_DEFAULTS} from '../../amd/src/engine/opto-lazy.js';
+import {getPreset} from '../../amd/src/ui/presets-lazy.js';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'golden-opto');
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort();

@@ -26,7 +26,7 @@
 
 import fs from 'node:fs';
 import {runSweepCase} from '../../amd/src/engine/dcsweep.js';
-import {getPreset} from '../../amd/src/ui/presets.js';
+import {getPreset} from '../../amd/src/ui/presets-lazy.js';
 
 const OUT = process.argv[2];
 const files = [];

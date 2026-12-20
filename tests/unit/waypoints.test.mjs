@@ -24,9 +24,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {solveCircuit, validateCircuit} from '../../amd/src/engine/dc.js';
-import {routeAll} from '../../amd/src/ui/dcroute.js';
-import {connectEnds, tidyJunctions} from '../../amd/src/ui/junctions.js';
-import {waypointsOf, tidyPath, manualPath, moveSegment} from '../../amd/src/ui/waypoints.js';
+import {routeAll} from '../../amd/src/ui/dcroute-lazy.js';
+import {connectEnds, tidyJunctions} from '../../amd/src/ui/junctions-lazy.js';
+import {waypointsOf, tidyPath, manualPath, moveSegment} from '../../amd/src/ui/waypoints-lazy.js';
 
 // A pin that leaves to the right and one that leaves to the left.
 const a = {x: 100, y: 100, dx: 1, dy: 0};

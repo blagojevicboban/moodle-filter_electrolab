@@ -27,9 +27,9 @@ import Notification from 'core/notification';
 import {analyzeAc, sweepAc, phasorOf, validateOptions, admittanceOf} from '../engine/ac';
 import {propsOf} from '../engine/dc';
 import {THREE_TYPES, threeProps} from '../engine/three';
-import {isTransformer} from '../engine/parts';
-import {formatSI} from './symbols';
-import {t} from './strings';
+import {isTransformer} from '../engine/parts-lazy';
+import {formatSI} from './symbols-lazy';
+import {t} from './strings-lazy';
 
 const NONLINEAR = ['LED'];
 const REACTIVE = ['CAPACITOR', 'INDUCTOR', 'TRANSFORMER', 'AUTOTRANSFORMER'];

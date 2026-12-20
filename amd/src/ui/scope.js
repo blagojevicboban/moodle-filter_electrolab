@@ -26,10 +26,10 @@ import Templates from 'core/templates';
 import Notification from 'core/notification';
 import {runTransient, validateOptions, signal, measure, valueAt} from '../engine/tran';
 import {THREE_TYPES, threeProps} from '../engine/three';
-import {isTransformer} from '../engine/parts';
-import {formatSI} from './symbols';
-import {drawPlot} from './plot';
-import {t} from './strings';
+import {isTransformer} from '../engine/parts-lazy';
+import {formatSI} from './symbols-lazy';
+import {drawPlot} from './plot-lazy';
+import {t} from './strings-lazy';
 
 export const DYNAMIC = ['CAPACITOR', 'INDUCTOR', 'WAVE_SOURCE', 'SWITCH_TIMED'];
 const MAX_PROBES = 4;

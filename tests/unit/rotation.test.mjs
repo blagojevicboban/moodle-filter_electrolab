@@ -24,8 +24,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {TYPES, validateCircuit, solveCircuit} from '../../amd/src/engine/dc.js';
-import {sizeOf, baseSizeOf, pinPositions, rotateNode, rotationOf, ROTATIONS} from '../../amd/src/ui/geometry.js';
-import {getPreset} from '../../amd/src/ui/presets.js';
+import {sizeOf, baseSizeOf, pinPositions, rotateNode, rotationOf, ROTATIONS} from '../../amd/src/ui/geometry-lazy.js';
+import {getPreset} from '../../amd/src/ui/presets-lazy.js';
 
 const node = (type, rot) => ({id: 'x', type, x: 200, y: 200, ...(rot === undefined ? {} : {rot})});
 

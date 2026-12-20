@@ -24,10 +24,10 @@
 
 import {validateCircuit, prepare, propsOf, biasPoint, expandCircuit} from './dc';
 import {opampGain, opampPole} from './opamp';
-import {meterCurrent} from './instruments';
-import {REG_ON, REG_DROPOUT} from './regulator';
-import {isTransformer, windingPins, windingProps} from './parts';
-import {DEPENDENT_PINS, DEPENDENT_BRANCH_PINS, stampDependent, dependentCurrent} from './dependent';
+import {meterCurrent} from './instruments-lazy';
+import {REG_ON, REG_DROPOUT} from './regulator-lazy';
+import {isTransformer, windingPins, windingProps} from './parts-lazy';
+import {DEPENDENT_PINS, DEPENDENT_BRANCH_PINS, stampDependent, dependentCurrent} from './dependent-lazy';
 
 export const MAX_POINTS = 2000;
 export const F_MIN = 0.001;

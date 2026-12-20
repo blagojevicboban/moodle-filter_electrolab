@@ -30,8 +30,8 @@ import {fileURLToPath} from 'node:url';
 import {runCase, solveCircuit} from '../../amd/src/engine/dc.js';
 import {runTranCase, runTransient, signal} from '../../amd/src/engine/tran.js';
 import {runAcCase, analyzeAc} from '../../amd/src/engine/ac.js';
-import {resistanceAt, inductanceOf} from '../../amd/src/engine/parts.js';
-import {getPreset} from '../../amd/src/ui/presets.js';
+import {resistanceAt, inductanceOf} from '../../amd/src/engine/parts-lazy.js';
+import {getPreset} from '../../amd/src/ui/presets-lazy.js';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'golden-parts');
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort();

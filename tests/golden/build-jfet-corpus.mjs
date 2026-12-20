@@ -27,7 +27,7 @@
 import fs from 'node:fs';
 import {runCase} from '../../amd/src/engine/dc.js';
 import {runAcCase} from '../../amd/src/engine/ac.js';
-import {getPreset} from '../../amd/src/ui/presets.js';
+import {getPreset} from '../../amd/src/ui/presets-lazy.js';
 
 const OUT = process.argv[2];
 const files = [];

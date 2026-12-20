@@ -25,9 +25,9 @@ import Templates from 'core/templates';
 import Notification from 'core/notification';
 import {runSweep, sweepSignal, sweepMeasure, validateSweep} from '../engine/dcsweep';
 import {sweepables, signalList, labelOf, unitOf} from './signals';
-import {drawPlot, downloadCsv, downloadPlot, COLOURS, DASHES} from './plot';
-import {formatSI} from './symbols';
-import {t} from './strings';
+import {drawPlot, downloadCsv, downloadPlot, COLOURS, DASHES} from './plot-lazy';
+import {formatSI} from './symbols-lazy';
+import {t} from './strings-lazy';
 
 const MAX_Y = 4;
 

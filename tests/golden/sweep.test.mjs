@@ -27,7 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {runSweep, runSweepCase, sweepSignal, sweepMeasure, pointCount} from '../../amd/src/engine/dcsweep.js';
-import {getPreset} from '../../amd/src/ui/presets.js';
+import {getPreset} from '../../amd/src/ui/presets-lazy.js';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'golden-sweep');
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort();

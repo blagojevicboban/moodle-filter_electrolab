@@ -27,10 +27,10 @@ import {validateCircuit, solveCircuit} from '../../amd/src/engine/dc.js';
 import {analyzeAc} from '../../amd/src/engine/ac.js';
 import {runTransient} from '../../amd/src/engine/tran.js';
 import {runSweep} from '../../amd/src/engine/dcsweep.js';
-import {getPreset} from '../../amd/src/ui/presets.js';
-import {pinPositions} from '../../amd/src/ui/geometry.js';
-import {connectEnds, tidyJunctions, nearestOnPath} from '../../amd/src/ui/junctions.js';
-import {junctionDots, routeAll, pinDirection} from '../../amd/src/ui/dcroute.js';
+import {getPreset} from '../../amd/src/ui/presets-lazy.js';
+import {pinPositions} from '../../amd/src/ui/geometry-lazy.js';
+import {connectEnds, tidyJunctions, nearestOnPath} from '../../amd/src/ui/junctions-lazy.js';
+import {junctionDots, routeAll, pinDirection} from '../../amd/src/ui/dcroute-lazy.js';
 
 const options = (c, lockable = false) => {
     let n = 0;

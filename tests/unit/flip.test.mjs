@@ -24,8 +24,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {TYPES} from '../../amd/src/engine/dc.js';
-import {sizeOf, pinPositions, flipNode, symbolTransform, ROTATIONS} from '../../amd/src/ui/geometry.js';
-import {routeAll} from '../../amd/src/ui/dcroute.js';
+import {sizeOf, pinPositions, flipNode, symbolTransform, ROTATIONS} from '../../amd/src/ui/geometry-lazy.js';
+import {routeAll} from '../../amd/src/ui/dcroute-lazy.js';
 
 const node = (type, rot) => ({id: 'x', type, x: 200, y: 200, ...(rot ? {rot} : {})});
 

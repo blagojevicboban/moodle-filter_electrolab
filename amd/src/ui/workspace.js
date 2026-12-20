@@ -23,34 +23,34 @@
 
 import Templates from 'core/templates';
 import Notification from 'core/notification';
-import {Canvas} from './canvas';
+import {Canvas} from './canvas-lazy';
 import {Scope, DYNAMIC} from './scope';
 import {SweepPanel} from './sweeppanel';
-import {TablePanel} from './tablepanel';
+import {TablePanel} from './tablepanel-lazy';
 import {AcPanel, isAc, settingsOf as acSettings} from './acpanel';
 import {analyzeAc} from '../engine/ac';
-import {History} from './history';
-import {PRESETS, CURRICULUM, getPreset} from './presets';
-import {sizeOf, rotateNode, flipNode, GRID} from './geometry';
-import {connectEnds, tidyJunctions} from './junctions';
-import {waypointsOf, setWaypoints} from './waypoints';
-import {t} from './strings';
-import {fullscreenButton} from '../fullscreen';
-import {themeButton} from '../theme';
-import {downloadSvg, downloadPng} from './exporter';
+import {History} from './history-lazy';
+import {PRESETS, CURRICULUM, getPreset} from './presets-lazy';
+import {sizeOf, rotateNode, flipNode, GRID} from './geometry-lazy';
+import {connectEnds, tidyJunctions} from './junctions-lazy';
+import {waypointsOf, setWaypoints} from './waypoints-lazy';
+import {t} from './strings-lazy';
+import {fullscreenButton} from '../fullscreen-lazy';
+import {themeButton} from '../theme-lazy';
+import {downloadSvg, downloadPng} from './exporter-lazy';
 import {validateCircuit, solveCircuit, TYPES, pinsOf, propsOf} from '../engine/dc';
 import {SEMI_TYPES, SEMI_DEFAULTS, SEMI_RANGES, SEMI_MODELS} from '../engine/semi';
-import {THY_TYPES, THY_DEFAULTS, THY_RANGES, THY_MODELS} from '../engine/thyristor';
-import {LOGIC_KINDS, LOGIC_FAMILIES, LOGIC_DEFAULTS, LOGIC_RANGES} from '../engine/logic';
-import {OPTO_TYPES, OPTO_DEFAULTS, OPTO_RANGES, OPTO_MODELS, LED_MODELS} from '../engine/opto';
+import {THY_TYPES, THY_DEFAULTS, THY_RANGES, THY_MODELS} from '../engine/thyristor-lazy';
+import {LOGIC_KINDS, LOGIC_FAMILIES, LOGIC_DEFAULTS, LOGIC_RANGES} from '../engine/logic-lazy';
+import {OPTO_TYPES, OPTO_DEFAULTS, OPTO_RANGES, OPTO_MODELS, LED_MODELS} from '../engine/opto-lazy';
 import {THREE_TYPES, THREE_DEFAULTS, THREE_RANGES} from '../engine/three';
 import {OPAMP_TYPES, OPAMP_DEFAULTS, OPAMP_RANGES} from '../engine/opamp';
-import {REGULATOR_DEFAULTS, REGULATOR_RANGES, REGULATOR_MODELS} from '../engine/regulator';
-import {PART_DEFAULTS, PART_RANGES, EXTRA_RANGES, RESISTOR_MODELS, isTransformer} from '../engine/parts';
-import {DEPENDENT_TYPES, DEPENDENT_DEFAULTS, DEPENDENT_RANGES} from '../engine/dependent';
+import {REGULATOR_DEFAULTS, REGULATOR_RANGES, REGULATOR_MODELS} from '../engine/regulator-lazy';
+import {PART_DEFAULTS, PART_RANGES, EXTRA_RANGES, RESISTOR_MODELS, isTransformer} from '../engine/parts-lazy';
+import {DEPENDENT_TYPES, DEPENDENT_DEFAULTS, DEPENDENT_RANGES} from '../engine/dependent-lazy';
 import {FAULT_PINS, FAULT_DRIFT} from '../engine/faults';
-import {INSTRUMENT_DEFAULTS, INSTRUMENT_RANGES} from '../engine/instruments';
-import {withInstruments, instrumentState} from './instruments';
+import {INSTRUMENT_DEFAULTS, INSTRUMENT_RANGES} from '../engine/instruments-lazy';
+import {withInstruments, instrumentState} from './instruments-lazy';
 
 const PALETTE = [
     {

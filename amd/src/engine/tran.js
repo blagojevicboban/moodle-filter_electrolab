@@ -23,8 +23,8 @@
  */
 
 import {validateCircuit, prepare, newStates, settle, collect, propsOf, expandCircuit} from './dc';
-import {isTransformer, windingPins} from './parts';
-import {countFrequency} from './instruments';
+import {isTransformer, windingPins} from './parts-lazy';
+import {countFrequency} from './instruments-lazy';
 
 export const MAX_STEPS = 20000;
 const START_FRACTION = 1e-6;

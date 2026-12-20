@@ -27,7 +27,7 @@
 import {Workspace} from './ui/workspace';
 import {load} from './ui/langload';
 import {validateCircuit} from './engine/dc';
-import {attach} from './classlive';
+import {attach} from './classlive-lazy';
 
 /**
  * Circuit given in the data-circuit attribute, or null when missing or invalid.

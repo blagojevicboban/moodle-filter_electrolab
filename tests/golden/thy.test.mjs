@@ -29,7 +29,7 @@ import {fileURLToPath} from 'node:url';
 import {runCase} from '../../amd/src/engine/dc.js';
 import {analyzeAc, runAcCase} from '../../amd/src/engine/ac.js';
 import {runTranCase, runTransient, signal} from '../../amd/src/engine/tran.js';
-import {getPreset} from '../../amd/src/ui/presets.js';
+import {getPreset} from '../../amd/src/ui/presets-lazy.js';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'golden-thy');
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort();

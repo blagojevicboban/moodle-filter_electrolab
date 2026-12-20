@@ -24,7 +24,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {STR} from '../../amd/src/ui/strings.js';
+import {STR} from '../../amd/src/ui/strings-lazy.js';
 
 test('every property label used by the workspace is among the strings', () => {
     const source = readFileSync(new URL('../../amd/src/ui/workspace.js', import.meta.url), 'utf8');
